@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { SkipLink } from "@/components/SkipLink"
 import { UserMenu } from "@/components/UserMenu"
 import { useCreateThread } from "@/features/comments/api"
 import { activeMentionIds, clearDraft, NEW_SLOT, newDraft } from "@/features/comments/lib/drafts"
@@ -248,7 +249,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
   return (
     <div className="flex h-dvh flex-col">
       <title>{`${doc.title} | Marko`}</title>
-      <a href="#doc-frame" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring">Tới nội dung tài liệu</a>
+      <SkipLink><a href="#doc-frame">Tới nội dung tài liệu</a></SkipLink>
       <header className="shrink-0 bg-background">
         <div className="flex min-h-14 items-center gap-2 px-2 sm:px-4">
           <Button asChild variant="ghost" size="icon" className="size-11 shrink-0 sm:size-9"><Link to={`/p/${project.id}`} aria-label={`Về project ${project.name}`}><ArrowLeft aria-hidden /></Link></Button>

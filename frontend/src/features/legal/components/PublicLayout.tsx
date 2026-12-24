@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link, ScrollRestoration, useLocation } from "react-router-dom"
 import { ArrowUp, Menu, X } from "lucide-react"
 import { Logo } from "@/app/AppShell"
+import { SkipLink } from "@/components/SkipLink"
 import { Button } from "@/components/ui/button"
 import { NavigationMenu, NavigationMenuItem, NavigationMenuLink, NavigationMenuList } from "@/components/ui/navigation-menu"
 import { Separator } from "@/components/ui/separator"
@@ -39,9 +40,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
-      <Link to={`${pathname}#main`} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring">
-        Bỏ qua tới nội dung chính
-      </Link>
+      <SkipLink><Link to={`${pathname}#main`}>Bỏ qua tới nội dung chính</Link></SkipLink>
       <header className="absolute inset-x-0 top-0 z-20">
         <div className={`${WRAP} flex h-20 items-center gap-4 lg:gap-6`}>
           <Logo light />

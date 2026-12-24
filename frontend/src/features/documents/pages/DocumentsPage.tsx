@@ -2,6 +2,7 @@ import { Link } from "react-router-dom"
 import { FileText, MessageSquare } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Item, ItemContent, ItemMedia } from "@/components/ui/item"
+import { Hint } from "@/components/Hint"
 import { TextLink } from "@/components/TextLink"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState, LoadingState, QueryError } from "@/components/states"
@@ -54,13 +55,13 @@ export function DocumentsPage() {
                       </Item>
                     </TableCell>
                     <TableCell>
-                      <span className="inline-flex items-center gap-1" title="Số thread đang mở">
+                      <Hint text="Số thread đang mở"><span className="inline-flex items-center gap-1">
                         <MessageSquare className="size-4 text-muted-foreground" aria-hidden />{d.openThreadCount}
                         <span className="sr-only"> thread đang mở</span>
-                      </span>
+                      </span></Hint>
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground md:table-cell">
-                      <time dateTime={d.updatedAt} title={formatDateTime(d.updatedAt)}>{formatRelative(d.updatedAt)}</time>
+                      <Hint text={formatDateTime(d.updatedAt)}><time dateTime={d.updatedAt}>{formatRelative(d.updatedAt)}</time></Hint>
                       {d.updatedBy ? ` · ${d.updatedBy.name}` : ""}
                     </TableCell>
                     {isAdmin && <TableCell><DocRowActions doc={d} /></TableCell>}

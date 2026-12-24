@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Hint } from "@/components/Hint"
 import { PersonAvatar } from "@/components/PersonAvatar"
 import { errorMessage } from "@/lib/api"
 import { formatDateTime, formatRelative } from "@/lib/format"
@@ -43,8 +44,8 @@ export function CommentItem({ comment, docId, members, meId, isAdmin, readOnly }
       <ItemContent className="min-w-0 gap-1">
         <ItemTitle className="w-full min-w-0 flex-wrap gap-x-1.5 text-xs">
           <span className="font-medium text-foreground">{name}</span>
-          <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)} className="font-normal text-muted-foreground">{formatRelative(comment.createdAt)}</time>
-          {comment.editedAt && <span className="font-normal text-muted-foreground" title={formatDateTime(comment.editedAt)}>· đã sửa</span>}
+          <Hint text={formatDateTime(comment.createdAt)}><time dateTime={comment.createdAt} className="font-normal text-muted-foreground">{formatRelative(comment.createdAt)}</time></Hint>
+          {comment.editedAt && <Hint text={formatDateTime(comment.editedAt)}><span className="font-normal text-muted-foreground">· đã sửa</span></Hint>}
         </ItemTitle>
         {editing ? (
           <Composer label="Sửa comment" value={text} mentions={mentions} members={members} autoFocus submitLabel="Lưu"

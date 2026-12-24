@@ -86,7 +86,7 @@ export function HomePage() {
 
       <section id="comment" aria-labelledby="comment-title" className="pb-20 lg:pb-28">
         <div className={WRAP}>
-          <div className="rounded-[2rem] bg-linear-to-br from-[#DDF3FA] via-[#EAF4FD] to-[#C9E4F7] p-3 sm:p-8 lg:p-14">
+          <Card className="block rounded-[2rem] border-0 shadow-none bg-linear-to-br from-[#DDF3FA] via-[#EAF4FD] to-[#C9E4F7] p-3 sm:p-8 lg:p-14">
             <div className="mx-auto max-w-3xl text-center">
               <h2 id="comment-title" className={H2}>Nhắc đúng người, ngay trên đoạn văn</h2>
               <p className="mt-4 text-lg leading-8 text-slate-600">Gõ @ để nhắc đồng đội. Mỗi thread có link riêng, mở link là tới đúng đoạn đang bàn.</p>
@@ -97,7 +97,7 @@ export function HomePage() {
                 <img src={hero} width={1920} height={1200} loading="lazy" alt="Marko hiển thị một tài liệu Markdown, thread góp ý đang mở ở cột bên phải" className="block h-auto w-full" />
               </picture>
             </Card>
-          </div>
+          </Card>
         </div>
       </section>
 
@@ -132,7 +132,7 @@ export function HomePage() {
 
       <section aria-labelledby="cta-title" className="pb-20 lg:pb-28">
         <div className={WRAP}>
-          <div className="brand-band relative isolate overflow-hidden rounded-[2rem] px-6 py-14 sm:px-12 lg:py-20">
+          <Card className="brand-band block border-0 shadow-none relative isolate overflow-hidden rounded-[2rem] px-6 py-14 sm:px-12 lg:py-20">
             <Rings className="absolute right-8 -bottom-10 -z-10 hidden w-96 opacity-90 lg:block" />
             <div className="max-w-xl">
               <h2 id="cta-title" className="font-heading text-3xl font-bold tracking-tight text-white sm:text-4xl">Mời nhóm của bạn cùng đọc</h2>
@@ -141,7 +141,7 @@ export function HomePage() {
                 <Link to="/login">Bắt đầu với Marko</Link>
               </Button>
             </div>
-          </div>
+          </Card>
         </div>
       </section>
     </PublicLayout>
