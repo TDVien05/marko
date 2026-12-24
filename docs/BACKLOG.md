@@ -1,0 +1,105 @@
+# Backlog
+
+Lập ngày 25/12/2026 sau khi đọc SPEC, ARCHITECTURE, code và dùng thử app như admin, member, khách (1440px và 375px).
+
+- **P0**: hỏng, mất dữ liệu, bảo mật.
+- **P1**: thiếu thì luồng chính (upload, mời, đọc, góp ý, sửa theo góp ý, upload lại) không trọn vẹn.
+- **P2**: có thì tốt. Chỉ ghi lại, chưa làm.
+
+Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu tiên" trong SPEC (ở đó P1 nghĩa là "làm ngay sau MVP").
+
+## P0
+
+### B01. Không sửa, xoá được comment trên điện thoại
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** ở 375px, bấm nút "..." của comment thì khung thread đóng ngay, menu không mở. Click nổi bọt lên thẻ thread, thẻ gọi "cuộn tới đoạn" và đóng khung.
+- **Vì sao cần:** người dùng điện thoại không sửa được lỗi gõ và không xoá được comment lỡ gửi.
+- **Nghiệm thu:** ở 375px mở được menu, sửa rồi lưu, xoá rồi xác nhận, khung thread vẫn mở. Bấm vào đoạn trích vẫn cuộn tới đoạn.
+
+### B02. Mất nội dung khi đang sửa comment
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** nội dung đang sửa chỉ nằm trong state. Đổi tab "Đang mở / Đã resolve", đóng khung thread, hết phiên hoặc tải lại trang là mất. SPEC mục 11 hứa giữ bản nháp.
+- **Vì sao cần:** người góp ý dài phải gõ lại từ đầu.
+- **Nghiệm thu:** đổi tab, đóng mở khung thread hoặc tải lại trang thì nội dung đang sửa còn nguyên. Lưu hoặc Huỷ thì bản nháp mất. Mở sửa khi không có nháp thì lấy nội dung và mention mới nhất từ server.
+
+## P1
+
+### B03. Báo "Đã gửi lại lời mời" cả khi gửi lỗi
+- **Trạng thái:** chưa làm.
+- **Vì sao cần:** admin tưởng người kia đã nhận email và ngồi chờ.
+- **Nghiệm thu:** server trả `sendFailed: true` thì hiện lỗi, không hiện thành công.
+
+### B04. Mời nhiều người khi máy chủ email chậm thì cả yêu cầu lỗi 500
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** hạn 40 giây dùng chung cho gửi email lẫn ghi database. Hết hạn thì trả 500 dù một phần lời mời đã gửi.
+- **Vì sao cần:** SPEC INV-2 yêu cầu báo riêng từng email.
+- **Nghiệm thu:** hết hạn gửi thì các email còn lại được lưu với trạng thái `send_failed`, response vẫn 200 và đủ kết quả.
+
+### B05. Một người có thể khoá đăng nhập qua email của mọi người
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** production đi qua Vercel nên backend thấy một nhóm IP chung. Quá 30 link mỗi giờ thì mọi người dùng nhận 429.
+- **Vì sao cần:** không đăng nhập được thì không làm được gì khác.
+- **Nghiệm thu:** hai người dùng sau cùng proxy có bộ đếm riêng. Giả header không vượt được giới hạn theo IP kết nối và giới hạn 5 lần/giờ mỗi email.
+
+### B06. Không đổi được tên hiển thị
+- **Trạng thái:** chưa làm.
+- **Vì sao cần:** tên nhập một lần lúc đăng nhập đầu. Gõ sai thì sai mãi, trong khi tên là cách nhóm nhận ra ai góp ý và là chữ dùng để @mention.
+- **Nghiệm thu:** trang tài khoản đổi được tên 1–100 ký tự. Tên mới hiện ở comment cũ, danh sách thành viên và menu.
+
+### B07. Không tự xoá được tài khoản (SPEC AUTH-6)
+- **Trạng thái:** chưa làm.
+- **Vì sao cần:** trang quyền riêng tư hứa quyền xoá, hiện phải gửi email và người vận hành sửa database bằng tay.
+- **Nghiệm thu:** gõ lại email để xác nhận. Xoá tài khoản, phiên, membership, mention, thông báo và lời mời gửi tới email đó. Comment còn lại hiện "Người dùng đã xoá". Là admin cuối cùng của project còn người khác thì bị chặn và chỉ ra project nào. Project chỉ có một mình bị xoá theo, có cảnh báo trước.
+
+### B08. Người được mời đăng nhập mà không thấy lời mời
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** chỉ vào được bằng link trong email. Email vào thư rác hoặc gửi lỗi thì người đó thấy trang trống.
+- **Vì sao cần:** luồng mời đứt ở bước đầu tiên của thành viên mới.
+- **Nghiệm thu:** trang danh sách project hiện lời mời còn hạn gửi tới đúng email của tài khoản, kèm nút "Tham gia". Người khác không thấy và không nhận được (404).
+
+### B09. Sửa nhẹ đoạn văn là comment mất vị trí (SPEC 6.4)
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** chỉ tìm đúng nguyên văn. Tác giả sửa một chữ theo góp ý là thread thành "Đoạn gốc đã thay đổi".
+- **Vì sao cần:** sửa theo góp ý rồi upload lại là vòng lặp chính của sản phẩm.
+- **Nghiệm thu:** sửa vài chữ trong đoạn thì thread vẫn đúng đoạn đó. Đoạn bị xoá hẳn, hoặc có hai chỗ giống nhau như nhau, thì vẫn là orphan. Tìm 500 thread trong tài liệu 2 MB không làm treo trang.
+
+### B10. Không có hộp thông báo, mỗi comment là một email (SPEC NOTI-5)
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** 8 góp ý liên tiếp gửi 8 email cho cùng một người. Tắt email thì không còn cách nào biết có góp ý mới.
+- **Vì sao cần:** nhiều email làm người ta tắt thông báo, và gói gửi email miễn phí có hạn mức theo ngày.
+- **Nghiệm thu:** chuông trên thanh đầu hiện số chưa đọc và danh sách mới nhất, bấm vào tới đúng thread. Các thông báo gần nhau của cùng tài liệu được gộp vào một email. Tắt email thì vẫn có trong hộp. Đọc trước khi email được gửi thì không gửi nữa. Server khởi động lại không làm mất email đang chờ.
+
+### B11. Người đã góp ý không biết có version mới
+- **Trạng thái:** chưa làm.
+- **Vì sao cần:** người góp ý cần quay lại xem bản đã sửa để resolve hoặc góp ý tiếp.
+- **Nghiệm thu:** upload version mới thì những người từng comment trong tài liệu nhận thông báo trong app và email (nếu bật), trừ người upload.
+
+### B12. Tài liệu Markdown có ảnh cục bộ thì mất ảnh (SPEC DOC-9)
+- **Trạng thái:** chưa làm.
+- **Vì sao cần:** `![](images/so-do.png)` là cách viết phổ biến nhất. Không có ảnh thì không đọc và không góp ý được phần đó.
+- **Nghiệm thu:** admin chọn ảnh kèm file `.md` hoặc `.html`, hoặc bổ sung ảnh còn thiếu sau. Ảnh PNG, JPEG, GIF, WebP hiện đúng chỗ. Version mới dùng lại ảnh cũ nếu không upload bản thay. Chỉ thành viên đọc được ảnh. SVG và file giả đuôi bị từ chối. CSP và sandbox của iframe không đổi.
+
+### B13. Chưa có cách sao lưu production chạy được
+- **Trạng thái:** chưa làm.
+- **Hiện tại:** README chỉ ghi "chạy `pg_dump` hằng ngày".
+- **Vì sao cần:** hỏng database là mất toàn bộ tài liệu và góp ý. SPEC mục 10 yêu cầu sao lưu hằng ngày, giữ 7 ngày, có thử khôi phục.
+- **Nghiệm thu:** một lệnh sao lưu từ `DATABASE_URL`, giữ 7 bản, và một lệnh khôi phục thử vào database tạm rồi đối chiếu số dòng. Đã chạy thử với database dev.
+
+## P2 (chỉ ghi lại)
+
+| ID | Mục | Lý do để sau |
+|---|---|---|
+| B20 | Dark mode (VIEW-8) | Đọc và góp ý vẫn đủ |
+| B21 | Mermaid, KaTeX (VIEW-9) | Mã nguồn vẫn đọc được trong code block. Cần nới CSP hoặc render phía server |
+| B22 | Emoji reaction (CMT-14) | Trả lời ngắn thay được |
+| B23 | So sánh hai version (DOC-10) | Thông báo version mới (B11) đủ để biết cần xem lại |
+| B24 | Tìm, lọc tài liệu trong danh sách | Danh sách hiện hết nên tìm bằng trình duyệt được |
+| B25 | Upload version mới, đổi tên ngay trong trang đọc | Làm được ở danh sách tài liệu |
+| B26 | Lọc thread theo người, theo mention | Hộp thông báo dẫn tới đúng thread |
+| B27 | Báo khi thread mình tham gia được resolve | Trạng thái thấy được khi mở tài liệu |
+| B28 | Xuất góp ý ra file | Chưa thuộc luồng chính |
+| B29 | Đăng xuất mọi thiết bị | Đăng xuất từng thiết bị vẫn được |
+| B30 | Xoá bản nháp khỏi trình duyệt khi bấm Đăng xuất | Bản nháp tách theo người dùng |
+| B31 | Chạy kiểm tra tự động trên GitHub | Đang chạy bằng tay trước khi merge |
+| B32 | Người bị xoá khỏi project khi đang đọc thấy "Tài liệu đã bị xoá" | Chỉ là câu chữ, quyền vẫn đúng |
+| B33 | Header `List-Unsubscribe` trong email thông báo | Đã tắt được trong cài đặt project |
