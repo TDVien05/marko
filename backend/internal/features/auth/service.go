@@ -68,13 +68,28 @@ func cleanName(s string) (string, error) {
 	return s, nil
 }
 
+// allowLoginIP giới hạn theo IP người dùng (X-Vercel-Forwarded-For) khi có, kèm trần theo IP kết nối
+// vì người gọi thẳng backend giả được header đó.
+func (s *Service) allowLoginIP(connIP, clientIP string) bool {
+	if clientIP == "" {
+		return s.limiter.Allow("login-ip:"+connIP, 1, 30, time.Hour)
+	}
+	const perProxy = 600
+	proxy := "login-proxy:" + connIP
+	// Lượt đầu cộng 0, chỉ hỏi còn chỗ không: hết trần thì IP giả không tạo thêm bộ đếm trong bộ nhớ.
+	// Xét client trước khi trừ trần chung: một người bị chặn không làm cạn lượt của người khác.
+	return s.limiter.Allow(proxy, 0, perProxy-1, time.Hour) &&
+		s.limiter.Allow("login-client:"+connIP+"|"+clientIP, 1, 30, time.Hour) &&
+		s.limiter.Allow(proxy, 1, perProxy, time.Hour)
+}
+
 // RequestLink luôn thành công với người gọi dù email có tài khoản hay không.
-func (s *Service) RequestLink(ctx context.Context, rawEmail, next, ip string) error {
+func (s *Service) RequestLink(ctx context.Context, rawEmail, next, connIP, clientIP string) error {
 	email, ok := mail.Normalize(rawEmail)
 	if !ok {
 		return httpx.Invalid("Email không hợp lệ.")
 	}
-	if !s.limiter.Allow("login-ip:"+ip, 1, 30, time.Hour) || !s.limiter.Allow("login-email:"+email, 1, 5, time.Hour) {
+	if !s.allowLoginIP(connIP, clientIP) || !s.limiter.Allow("login-email:"+email, 1, 5, time.Hour) {
 		return httpx.RateLimited()
 	}
 	raw, hash := token.New()

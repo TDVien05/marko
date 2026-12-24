@@ -24,6 +24,10 @@ const (
 	maxInvites = 20
 )
 
+// SendBudget là tổng thời gian gửi email của một lần mời; phải dưới app.WriteTimeout (60 giây).
+// Là var để test rút ngắn.
+var SendBudget = 40 * time.Second
+
 type Service struct {
 	pool    *pgxpool.Pool
 	repo    Repository
@@ -90,7 +94,7 @@ func (s *Service) Invite(ctx context.Context, actor httpx.Principal, pid uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	sendCtx, cancel := context.WithTimeout(ctx, SendBudget)
 	defer cancel()
 
 	results := make([]Result, 0, len(emails))
@@ -119,7 +123,7 @@ func (s *Service) Invite(ctx context.Context, actor httpx.Principal, pid uuid.UU
 			return nil, err
 		}
 		status := "sent"
-		if err := s.send(ctx, email, projectName, actor.Name, rawTok, role); err != nil {
+		if err := s.send(sendCtx, email, projectName, actor.Name, rawTok, role); err != nil {
 			slog.Error("gửi email mời lỗi", "err", err.Error())
 			status = "send_failed"
 			if err := s.repo.SetSendFailed(ctx, s.pool, id, true); err != nil {

@@ -38,7 +38,7 @@ frontend/
 | `PORT` | `8080` | |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | mailpit:1025 | có user thì bắt buộc STARTTLS hoặc TLS |
 | `RESEND_API_KEY` | trống | có giá trị thì gửi qua HTTPS API của Resend thay cho SMTP |
-| `TRUST_PROXY` | `false` | `true` thì lấy IP client từ `X-Real-IP` |
+| `TRUST_PROXY` | `false` | `true` thì IP kết nối lấy từ `X-Real-IP`, IP người dùng lấy từ `X-Vercel-Forwarded-For` nếu có |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | trống | trống thì ẩn nút Google |
 | `STATIC_DIR` | trống | production: thư mục frontend đã build |
 
@@ -54,7 +54,7 @@ Cookie có `Secure` khi `APP_ORIGIN` là `https`. Redirect URI của Google: `<A
 - Thành công không có dữ liệu: 204.
 - Log gồm method, route pattern, status, thời gian. Không log path thật, query hay body.
 - App và static có header: `Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`.
-- Giới hạn tần suất lưu trong bộ nhớ (một instance), mức như SPEC mục 9. Thêm giới hạn link đăng nhập 30 lần/giờ mỗi IP.
+- Giới hạn tần suất lưu trong bộ nhớ (một instance), mức như SPEC mục 9. Thêm giới hạn link đăng nhập 30 lần/giờ mỗi IP người dùng; khi đi qua Vercel thêm trần 600 lần/giờ mỗi IP kết nối.
 
 ## 4. Kiểu dữ liệu
 
@@ -134,8 +134,8 @@ create table sessions (token_hash text primary key, user_id uuid not null refere
 | Endpoint | Body | Kết quả |
 |---|---|---|
 | `GET /api/projects/{id}/invitations` | | `Invitation[]`, chưa được nhận, gồm cả hết hạn |
-| `POST /api/projects/{id}/invitations` | `{emails: string[], role}` | `{results: {email, status}[]}`, status: `sent`, `invalid`, `already_member`, `send_failed` |
-| `POST /api/invitations/{id}/resend` | | `Invitation` |
+| `POST /api/projects/{id}/invitations` | `{emails: string[], role}` | `{results: {email, status}[]}`, status: `sent`, `invalid`, `already_member`, `send_failed`. Tổng thời gian gửi email là 40 giây; hết hạn thì các email còn lại là `send_failed`, vẫn 200 |
+| `POST /api/invitations/{id}/resend` | | `Invitation`; gửi lỗi vẫn 200 với `sendFailed: true` |
 | `DELETE /api/invitations/{id}` | | 204 |
 | `POST /api/invitations/preview` | `{token}` | xem dưới, **không cần đăng nhập** |
 | `POST /api/invitations/accept` | `{token}` | `{projectId}` |

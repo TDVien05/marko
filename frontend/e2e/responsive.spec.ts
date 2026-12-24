@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test, type Browser, type Page } from "@playwright/test"
-import { apiFor, createProject, uploadApi } from "./support/api"
-import { BASE_URL, SCREENS_DIR, recordProject, storagePath, type Who } from "./support/env"
+import { apiFor, createProject, createThreadApi, docVersionId, replyApi, uploadApi } from "./support/api"
+import { BASE_URL, SCREENS_DIR, readState, recordProject, storagePath, type Who } from "./support/env"
 import { expectNoHorizontalScroll, selectWholeElement, threadWith, waitReaderReady } from "./support/ui"
 
 // SPEC mục 12: bố cục không tràn ngang ở 375px, luồng comment bằng nút dưới cùng trên màn cảm ứng, ảnh chụp màn hình.
@@ -202,6 +202,98 @@ test.describe("bố cục đọc 1440px, cột đổi cỡ được", () => {
       await expectNoHorizontalScroll(page)
 
       expect(frameNavs, "số lần iframe tải lại khi kéo").toBe(0)
+    } finally {
+      await ctx.close()
+    }
+  })
+})
+
+// Khung thread trên 375px cảm ứng (B01): thao tác trong khung không được làm khung đóng.
+test.describe("khung thread 375px, cảm ứng", () => {
+  const MOBILE = { width: 375, height: 812 }
+  const aName = () => readState().users.a.name
+
+  // Mỗi test có tài liệu riêng để thread không trùng đoạn trích với test khác.
+  async function docWithThread(body: string, withReply = false): Promise<string> {
+    const api = await apiFor("a")
+    const docId = (await uploadApi(api, `/api/projects/${projectId}/documents`, `khung-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.md`, "sample.md")).document!.id
+    const { threadId } = await createThreadApi(api, docId, await docVersionId(api, docId), QUOTE, body)
+    if (withReply) await replyApi(api, threadId, "bình luận thứ hai giữ lại")
+    return docId
+  }
+
+  async function openSheet(page: Page) {
+    await page.getByRole("button", { name: /^Thread \(/ }).tap()
+    const sheet = page.getByRole("dialog")
+    await expect(sheet).toBeVisible()
+    return sheet
+  }
+
+  test("sửa comment: chạm vào ô sửa và dòng đếm ký tự không đóng khung", async ({ browser }) => {
+    const docId = await docWithThread("bản gốc trên server")
+    const { ctx, page } = await openPage(browser, { viewport: MOBILE, who: "a", touch: true })
+    try {
+      await page.goto(`/p/${projectId}/d/${docId}`)
+      await waitReaderReady(page, QUOTE)
+      const sheet = await openSheet(page)
+      await sheet.getByRole("button", { name: `Hành động cho comment của ${aName()}` }).tap()
+      await page.getByRole("menuitem", { name: "Sửa", exact: true }).tap()
+      const editor = sheet.getByRole("combobox", { name: "Sửa comment" })
+      await editor.tap()
+      await expect(sheet).toBeVisible()
+      await sheet.getByText(/\/5000/).first().tap()
+      await expect(sheet).toBeVisible()
+      await editor.fill("sửa trên điện thoại")
+      await sheet.getByRole("button", { name: "Lưu", exact: true }).tap()
+      await expect(page.getByText("Đã sửa comment")).toBeVisible()
+      await expect(sheet).toBeVisible()
+      await expect(sheet.getByText("sửa trên điện thoại")).toBeVisible()
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test("xoá comment: chạm chữ trong hộp xác nhận không đóng khung, xác nhận xong comment biến mất", async ({ browser }) => {
+    const docId = await docWithThread("sẽ bị xoá", true)
+    const { ctx, page } = await openPage(browser, { viewport: MOBILE, who: "a", touch: true })
+    try {
+      await page.goto(`/p/${projectId}/d/${docId}`)
+      await waitReaderReady(page, QUOTE)
+      const sheet = await openSheet(page)
+      // Comment đầu là của A; comment thứ hai cũng của A nên nút "..." có hai cái, lấy cái đầu.
+      await sheet.getByRole("button", { name: `Hành động cho comment của ${aName()}` }).first().tap()
+      await page.getByRole("menuitem", { name: "Xoá", exact: true }).tap()
+      const alert = page.getByRole("alertdialog")
+      await alert.getByText("Nội dung bị xoá hẳn").tap()
+      await expect(alert).toBeVisible()
+      await alert.getByRole("button", { name: "Xoá", exact: true }).tap()
+      await expect(alert).toBeHidden()
+      await expect(page.getByText("Đã xoá comment")).toBeVisible()
+      await expect(sheet).toBeVisible()
+      await expect(sheet.getByText("sẽ bị xoá")).toHaveCount(0)
+      await expect(sheet.getByText("bình luận thứ hai giữ lại")).toBeVisible()
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test("chạm đoạn trích, rồi ở lượt khác chạm thân comment: khung đóng và đoạn nằm trong viewport", async ({ browser }) => {
+    const docId = await docWithThread("chạm để đến đoạn")
+    const { ctx, page } = await openPage(browser, { viewport: MOBILE, who: "a", touch: true })
+    try {
+      await page.goto(`/p/${projectId}/d/${docId}`)
+      await waitReaderReady(page, QUOTE)
+      const para = doc(page).locator("p", { hasText: QUOTE })
+
+      const sheet1 = await openSheet(page)
+      await sheet1.getByRole("button", { name: /^Đến đoạn được comment/ }).tap()
+      await expect(sheet1).toBeHidden()
+      await expect(para).toBeInViewport()
+
+      const sheet2 = await openSheet(page)
+      await sheet2.getByText("chạm để đến đoạn").tap()
+      await expect(sheet2).toBeHidden()
+      await expect(para).toBeInViewport()
     } finally {
       await ctx.close()
     }

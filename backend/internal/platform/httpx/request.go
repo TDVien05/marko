@@ -55,6 +55,17 @@ func ClientIP(r *http.Request, trustProxy bool) string {
 	return host
 }
 
+// VercelClientIP là IP trình duyệt do Vercel ghi khi chuyển tiếp /api; "" nếu không có hoặc sai.
+// Người gọi thẳng backend giả được header này, nên luôn phải kèm trần theo ClientIP.
+func VercelClientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		if ip := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Vercel-Forwarded-For"))); ip != nil {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
 // Principal là người dùng đã đăng nhập của request hiện tại.
 type Principal struct {
 	ID        uuid.UUID

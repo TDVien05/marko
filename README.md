@@ -62,7 +62,7 @@ docker compose logs -f api
 | `STATIC_DIR` | trống | production: thư mục frontend đã build. Có giá trị thì backend phục vụ luôn SPA |
 | `TRUST_PROXY` | `false` | xem bên dưới |
 
-**`TRUST_PROXY`**: mặc định IP client lấy từ `RemoteAddr`. Chỉ đặt `true` khi app nằm sau reverse proxy tin cậy luôn ghi đè `X-Real-IP` (Railway làm sẵn việc này); nếu không, ai cũng giả được IP để né giới hạn tần suất.
+**`TRUST_PROXY`**: mặc định IP client lấy từ `RemoteAddr`. Chỉ đặt `true` khi app nằm sau reverse proxy tin cậy luôn ghi đè `X-Real-IP` (Railway làm sẵn việc này); nếu không, ai cũng giả được IP để né giới hạn tần suất. Khi bật, giới hạn đăng nhập còn dùng header `X-Vercel-Forwarded-For` (IP người dùng do Vercel ghi) nếu hợp lệ. Người gọi thẳng `api.` giả được header này nên bị chặn ở 600 lần/giờ mỗi IP kết nối thay vì 30.
 
 ## Build và chạy production
 
@@ -104,7 +104,7 @@ Trình duyệt chỉ thấy một origin: `https://marko.vientruong.site` (Verce
 - Vercel: Root Directory là `frontend`. Không cần biến môi trường.
 - Railway: `APP_ORIGIN` là địa chỉ **Vercel**, không phải `api.`.
 - Đổi tên miền backend thì sửa `destination` trong `frontend/vercel.json`. Đổi CSP thì sửa cả `vercel.json` lẫn `appCSP` trong `httpx/middleware.go`.
-- Giới hạn: Railway thấy IP của Vercel chứ không thấy IP người dùng, nên giới hạn 30 link đăng nhập/giờ mỗi IP bị nhiều người dùng chung. Giới hạn 5 lần/giờ mỗi email vẫn đúng.
+- Giới hạn: Railway chỉ thấy IP của Vercel, nên giới hạn đăng nhập dùng `X-Vercel-Forwarded-For` để tách từng người dùng (30 lần/giờ mỗi IP người dùng, trần 600 lần/giờ mỗi IP Vercel). Nếu Railway bỏ header này thì quay về 30 lần/giờ theo IP Vercel, nhiều người dùng chung. Giới hạn 5 lần/giờ mỗi email luôn đúng.
 
 ## Đăng nhập Google
 
@@ -131,6 +131,6 @@ Production: chạy `pg_dump` hằng ngày, giữ 7 bản và thử khôi phục 
 - File upload: `.md`, `.markdown`, `.html`, `.htm`; tối đa 2 MB mỗi file, UTF-8 hợp lệ, không có ký tự NUL.
 - Body JSON tối đa 64 KB. Comment 1 đến 5.000 ký tự. Vùng chọn tối đa 2.000 ký tự.
 - Mỗi lần mời tối đa 20 email. Lời mời hết hạn sau 7 ngày, link đăng nhập sau 15 phút, session sau 30 ngày không dùng.
-- Giới hạn tần suất (lưu trong bộ nhớ, **chỉ đúng khi chạy một instance**): link đăng nhập 5 lần/giờ mỗi email và 30 lần/giờ mỗi IP; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; comment 30/phút mỗi người. Chạy nhiều instance thì phải chuyển bộ đếm sang Redis hoặc Postgres.
+- Giới hạn tần suất (lưu trong bộ nhớ, **chỉ đúng khi chạy một instance**): link đăng nhập 5 lần/giờ mỗi email và 30 lần/giờ mỗi IP người dùng (qua Vercel thêm trần 600 lần/giờ mỗi IP kết nối); lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; comment 30/phút mỗi người. Chạy nhiều instance thì phải chuyển bộ đếm sang Redis hoặc Postgres.
 - Ảnh trong tài liệu chỉ nhận `https` và `data:`; đường dẫn tương đối hiện khung thay thế.
 - File HTML được chạy script trong iframe sandbox (không có `allow-same-origin`), không gọi được mạng. Xem SPEC mục 6.3.

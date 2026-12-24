@@ -106,7 +106,7 @@ func (c *Controller) magicLink(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(w, r, &body); err != nil {
 		return err
 	}
-	if err := c.svc.RequestLink(r.Context(), body.Email, body.Next, httpx.ClientIP(r, c.svc.cfg.TrustProxy)); err != nil {
+	if err := c.svc.RequestLink(r.Context(), body.Email, body.Next, httpx.ClientIP(r, c.svc.cfg.TrustProxy), httpx.VercelClientIP(r, c.svc.cfg.TrustProxy)); err != nil {
 		return err
 	}
 	httpx.NoContent(w)

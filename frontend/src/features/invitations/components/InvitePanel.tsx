@@ -122,7 +122,9 @@ export function InvitePanel({ projectId }: { projectId: string }) {
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         <Button variant="outline" size="sm" className="h-11 sm:h-8" disabled={resend.isPending} onClick={() => resend.mutate(inv.id, {
-                          onSuccess: () => toast.success(`Đã gửi lại lời mời tới ${inv.email}`),
+                          onSuccess: (r) => r.sendFailed
+                            ? toast.error(`Chưa gửi được email tới ${inv.email}. Hãy thử lại sau.`)
+                            : toast.success(`Đã gửi lại lời mời tới ${inv.email}`),
                           onError: (e) => toast.error(errorMessage(e)),
                         })}>
                           <RotateCw aria-hidden /> Gửi lại<span className="sr-only"> tới {inv.email}</span>

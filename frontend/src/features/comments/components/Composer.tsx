@@ -107,7 +107,7 @@ export function Composer({ label, value, mentions, onChange, members, onSubmit, 
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-slot="composer" className="flex flex-col gap-2">
       <Popover open={open}>
         <PopoverAnchor asChild>
           <InputGroup>

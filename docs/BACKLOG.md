@@ -11,13 +11,13 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 ## P0
 
 ### B01. Không sửa, xoá được comment trên điện thoại
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 1.
 - **Hiện tại:** ở 375px, bấm nút "..." của comment thì khung thread đóng ngay, menu không mở. Click nổi bọt lên thẻ thread, thẻ gọi "cuộn tới đoạn" và đóng khung.
 - **Vì sao cần:** người dùng điện thoại không sửa được lỗi gõ và không xoá được comment lỡ gửi.
 - **Nghiệm thu:** ở 375px mở được menu, sửa rồi lưu, xoá rồi xác nhận, khung thread vẫn mở. Bấm vào đoạn trích vẫn cuộn tới đoạn.
 
 ### B02. Mất nội dung khi đang sửa comment
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 1.
 - **Hiện tại:** nội dung đang sửa chỉ nằm trong state. Đổi tab "Đang mở / Đã resolve", đóng khung thread, hết phiên hoặc tải lại trang là mất. SPEC mục 11 hứa giữ bản nháp.
 - **Vì sao cần:** người góp ý dài phải gõ lại từ đầu.
 - **Nghiệm thu:** đổi tab, đóng mở khung thread hoặc tải lại trang thì nội dung đang sửa còn nguyên. Lưu hoặc Huỷ thì bản nháp mất. Mở sửa khi không có nháp thì lấy nội dung và mention mới nhất từ server.
@@ -25,18 +25,18 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 ## P1
 
 ### B03. Báo "Đã gửi lại lời mời" cả khi gửi lỗi
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 1.
 - **Vì sao cần:** admin tưởng người kia đã nhận email và ngồi chờ.
 - **Nghiệm thu:** server trả `sendFailed: true` thì hiện lỗi, không hiện thành công.
 
 ### B04. Mời nhiều người khi máy chủ email chậm thì cả yêu cầu lỗi 500
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 1.
 - **Hiện tại:** hạn 40 giây dùng chung cho gửi email lẫn ghi database. Hết hạn thì trả 500 dù một phần lời mời đã gửi.
 - **Vì sao cần:** SPEC INV-2 yêu cầu báo riêng từng email.
 - **Nghiệm thu:** hết hạn gửi thì các email còn lại được lưu với trạng thái `send_failed`, response vẫn 200 và đủ kết quả.
 
 ### B05. Một người có thể khoá đăng nhập qua email của mọi người
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 1.
 - **Hiện tại:** production đi qua Vercel nên backend thấy một nhóm IP chung. Quá 30 link mỗi giờ thì mọi người dùng nhận 429.
 - **Vì sao cần:** không đăng nhập được thì không làm được gì khác.
 - **Nghiệm thu:** hai người dùng sau cùng proxy có bộ đếm riêng. Giả header không vượt được giới hạn theo IP kết nối và giới hạn 5 lần/giờ mỗi email.

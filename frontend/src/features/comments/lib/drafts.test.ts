@@ -55,3 +55,18 @@ describe("drafts: dữ liệu hỏng và giới hạn", () => {
     expect(activeMentionIds("chào @Anh nhé", [{ id: "a", name: "An" }])).toEqual([])
   })
 })
+
+describe("drafts: slot sửa comment", () => {
+  it("slot edit:<id> tách khỏi new và thread; xoá edit không đụng hai slot kia", () => {
+    saveDraft("u4", "d4", "new", newDraft({ text: "mới" }))
+    saveDraft("u4", "d4", "thread-1", newDraft({ text: "trả lời" }))
+    saveDraft("u4", "d4", "edit:c1", newDraft({ text: "đang sửa" }))
+    expect(loadDraft("u4", "d4", "edit:c1")?.text).toBe("đang sửa")
+    clearDraft("u4", "d4", "edit:c1")
+    expect(loadDraft("u4", "d4", "edit:c1")).toBeNull()
+    expect(loadDraft("u4", "d4", "new")?.text).toBe("mới")
+    expect(loadDraft("u4", "d4", "thread-1")?.text).toBe("trả lời")
+    clearDraft("u4", "d4", "new")
+    clearDraft("u4", "d4", "thread-1")
+  })
+})

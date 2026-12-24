@@ -24,6 +24,8 @@ type Config struct {
 	GoogleClientSecret string
 	StaticDir          string
 	// TrustProxy: chỉ đặt true khi có reverse proxy tin cậy luôn ghi đè X-Real-IP.
+	// Khi true, X-Vercel-Forwarded-For (nếu hợp lệ) cũng được dùng làm IP người dùng cho giới hạn đăng nhập,
+	// nhưng người gọi thẳng backend giả được nó nên vẫn có trần theo IP kết nối.
 	TrustProxy bool
 }
 

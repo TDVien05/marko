@@ -20,3 +20,28 @@ func TestClientIP(t *testing.T) {
 		t.Errorf("header sai phải về RemoteAddr: %s", got)
 	}
 }
+
+func TestVercelClientIP(t *testing.T) {
+	cases := []struct {
+		name   string
+		header string
+		trust  bool
+		want   string
+	}{
+		{"không tin proxy", "203.0.113.9", false, ""},
+		{"IPv4", "203.0.113.9", true, "203.0.113.9"},
+		{"IPv6", "2001:db8::1", true, "2001:db8::1"},
+		{"rác", "rác", true, ""},
+		{"nhiều IP", "1.1.1.1, 2.2.2.2", true, ""},
+		{"không có header", "", true, ""},
+	}
+	for _, tc := range cases {
+		r := httptest.NewRequest("GET", "/", nil)
+		if tc.header != "" {
+			r.Header.Set("X-Vercel-Forwarded-For", tc.header)
+		}
+		if got := VercelClientIP(r, tc.trust); got != tc.want {
+			t.Errorf("%s: %q, muốn %q", tc.name, got, tc.want)
+		}
+	}
+}

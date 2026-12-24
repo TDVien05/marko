@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"marko/internal/platform/config"
 	"marko/internal/platform/token"
 )
 
@@ -296,5 +298,100 @@ func TestGoogleDisabledWithoutCredentials(t *testing.T) {
 	}
 	if r := e.do(http.MethodGet, "/api/auth/google", nil, nil); r.status != 404 {
 		t.Errorf("google khi chưa cấu hình: HTTP %d, muốn 404", r.status)
+	}
+}
+
+// magicFrom xin link từ kết nối connIP (IP Railway ghi vào X-Real-IP); vercelIP là X-Vercel-Forwarded-For, "" để bỏ header.
+func magicFrom(e *env, connIP, vercelIP, email string) resp {
+	req := newRequest(http.MethodPost, "/api/auth/magic-link", map[string]string{"email": email})
+	req.RemoteAddr = "10.0.0.1:4000"
+	req.Header.Set("X-Real-IP", connIP)
+	if vercelIP != "" {
+		req.Header.Set("X-Vercel-Forwarded-For", vercelIP)
+	}
+	return e.serve(req, nil)
+}
+
+func trustProxyEnv(t *testing.T, trust bool) *env {
+	return newEnvWithConfig(t, &fakeMailer{}, config.Config{AppOrigin: appOrigin, MailFrom: "Marko <no-reply@marko.local>", TrustProxy: trust})
+}
+
+// Cùng một kết nối (cùng proxy Vercel) nhưng khác IP người dùng: mỗi người có 30 lượt riêng.
+func TestLoginLimitIsPerVercelClient(t *testing.T) {
+	e := trustProxyEnv(t, true)
+	const conn = "100.64.0.2"
+	for range 30 {
+		e.must(magicFrom(e, conn, "203.0.113.10", randEmail()), http.StatusNoContent)
+	}
+	if r := magicFrom(e, conn, "203.0.113.10", randEmail()); r.status != 429 {
+		t.Errorf("client A lượt 31: HTTP %d, muốn 429", r.status)
+	}
+	if r := magicFrom(e, conn, "203.0.113.11", randEmail()); r.status != 204 {
+		t.Errorf("client B cùng kết nối: HTTP %d, muốn 204", r.status)
+	}
+}
+
+// Không có header Vercel, hoặc header rác: rơi về giới hạn 30 lượt theo kết nối.
+func TestLoginLimitFallsBackWithoutVercelHeader(t *testing.T) {
+	e := trustProxyEnv(t, true)
+	const conn = "100.64.0.3"
+	for range 30 {
+		e.must(magicFrom(e, conn, "", randEmail()), http.StatusNoContent)
+	}
+	if r := magicFrom(e, conn, "", randEmail()); r.status != 429 {
+		t.Errorf("không header, lượt 31: HTTP %d, muốn 429", r.status)
+	}
+	if r := magicFrom(e, conn, "rác", randEmail()); r.status != 429 {
+		t.Errorf("header rác, lượt 32: HTTP %d, muốn 429", r.status)
+	}
+}
+
+// Trần chung của một proxy là 600 lượt mỗi giờ, dù mỗi lượt đến từ IP người dùng khác nhau.
+func TestLoginProxyCeiling(t *testing.T) {
+	e := trustProxyEnv(t, true)
+	const conn = "100.64.0.4"
+	for i := range 600 {
+		e.must(magicFrom(e, conn, fmt.Sprintf("198.18.%d.%d", i/256, i%256), randEmail()), http.StatusNoContent)
+	}
+	if r := magicFrom(e, conn, "198.19.0.1", randEmail()); r.status != 429 {
+		t.Errorf("lượt 601 từ một proxy: HTTP %d, muốn 429", r.status)
+	}
+}
+
+// Kẻ gọi thẳng backend giả header IP nạn nhân chỉ tự khoá được chính mình, không khoá được nạn nhân từ kết nối khác.
+func TestForgedVercelHeaderCannotLockVictim(t *testing.T) {
+	e := trustProxyEnv(t, true)
+	const victim = "203.0.113.50"
+	for range 30 {
+		e.must(magicFrom(e, "100.64.0.9", victim, randEmail()), http.StatusNoContent)
+	}
+	if r := magicFrom(e, "100.64.0.9", victim, randEmail()); r.status != 429 {
+		t.Errorf("kẻ giả mạo lượt 31: HTTP %d, muốn 429", r.status)
+	}
+	if r := magicFrom(e, "100.64.0.10", victim, randEmail()); r.status != 204 {
+		t.Errorf("nạn nhân qua kết nối khác: HTTP %d, muốn 204", r.status)
+	}
+}
+
+// Giới hạn theo email vẫn đúng khi IP người dùng đổi liên tục.
+func TestLoginEmailLimitHoldsAcrossVercelIPs(t *testing.T) {
+	e := trustProxyEnv(t, true)
+	email := randEmail()
+	for i := range 5 {
+		e.must(magicFrom(e, "100.64.0.5", fmt.Sprintf("203.0.113.%d", 100+i), email), http.StatusNoContent)
+	}
+	if r := magicFrom(e, "100.64.0.5", "203.0.113.200", email); r.status != 429 {
+		t.Errorf("email lượt 6 với IP mới: HTTP %d, muốn 429", r.status)
+	}
+}
+
+// Không tin proxy thì header Vercel bị bỏ qua: đổi header không tạo thêm lượt.
+func TestLoginIgnoresVercelHeaderWithoutTrustProxy(t *testing.T) {
+	e := trustProxyEnv(t, false)
+	for i := range 30 {
+		e.must(magicFrom(e, "100.64.0.6", fmt.Sprintf("203.0.113.%d", i), randEmail()), http.StatusNoContent)
+	}
+	if r := magicFrom(e, "100.64.0.6", "203.0.113.250", randEmail()); r.status != 429 {
+		t.Errorf("không tin proxy, lượt 31 với header mới: HTTP %d, muốn 429", r.status)
 	}
 }
