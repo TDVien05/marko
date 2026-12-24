@@ -6,6 +6,8 @@ import { LoginPage } from "@/features/auth/pages/LoginPage"
 import { VerifyPage } from "@/features/auth/pages/VerifyPage"
 import { DocumentsPage } from "@/features/documents/pages/DocumentsPage"
 import { InvitePage } from "@/features/invitations/pages/InvitePage"
+import { PrivacyPage } from "@/features/legal/pages/PrivacyPage"
+import { TermsPage } from "@/features/legal/pages/TermsPage"
 import { MembersPage } from "@/features/members/pages/MembersPage"
 import { ProjectLayout } from "@/features/projects/components/ProjectLayout"
 import { ProjectsPage } from "@/features/projects/pages/ProjectsPage"
@@ -27,6 +29,8 @@ export const router = createBrowserRouter([
   {
     errorElement: <RouteError />,
     children: [
+      { path: "/privacy", element: <PrivacyPage /> },
+      { path: "/terms", element: <TermsPage /> },
       { path: "/login", element: <LoginPage /> },
       { path: "/auth/verify", element: <VerifyPage /> },
       { path: "/invite/:token", element: <InvitePage /> },

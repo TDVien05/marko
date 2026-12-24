@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Logo } from "@/app/AppShell"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { FieldGroup } from "@/components/ui/field"
+import { LegalLinks } from "@/features/legal/components/LegalLinks"
 
 export function AuthLayout({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
@@ -18,6 +19,7 @@ export function AuthLayout({ title, description, children }: { title: string; de
             <FieldGroup className="gap-4">{children}</FieldGroup>
           </CardContent>
         </Card>
+        <div className="mt-4 flex justify-center"><LegalLinks /></div>
       </main>
     </div>
   )

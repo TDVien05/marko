@@ -166,7 +166,8 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | Route | Nội dung |
 |---|---|
 | `/login` | Google, form gửi link qua email |
-| `/` | Danh sách project, nút tạo project |
+| `/` | Chưa đăng nhập: trang giới thiệu. Đã đăng nhập: danh sách project, nút tạo project |
+| `/privacy`, `/terms` | Chính sách quyền riêng tư, điều khoản. Xem được khi chưa đăng nhập |
 | `/invite/[token]` | Xác nhận lời mời |
 | `/p/[projectId]` | Danh sách tài liệu, vùng upload (admin) |
 | `/p/[projectId]/members` | Thành viên, lời mời đang chờ. Member chỉ xem danh sách thành viên |
