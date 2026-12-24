@@ -63,6 +63,82 @@
     while (i < a.length && i < b.length && a.charCodeAt(i) === b.charCodeAt(i)) i++;
     return i;
   }
+  var EDGE = 16;
+  var OWN = 32;
+  var SIM_BOTH = 0.6;
+  var SIM_ONE = 0.8;
+  var NEIGHBOUR = 8;
+  var GAP = 0.15;
+  var MAX_HITS = 50;
+  function similarity(a, b) {
+    const unit = (s) => a.length > 200 ? s.match(/\S+/g) ?? [] : Array.from(s);
+    let x = unit(a);
+    let y = unit(b);
+    const max = Math.max(x.length, y.length);
+    let i = 0;
+    while (i < x.length && i < y.length && x[i] === y[i]) i++;
+    let j = 0;
+    while (j < x.length - i && j < y.length - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j++;
+    x = x.slice(i, x.length - j);
+    y = y.slice(i, y.length - j);
+    const row = Array.from({ length: y.length + 1 }, (_, k) => k);
+    for (let r = 1; r <= x.length; r++) {
+      let diag = row[0];
+      row[0] = r;
+      for (let c = 1; c <= y.length; c++) {
+        const up = row[c];
+        row[c] = Math.min(up + 1, row[c - 1] + 1, diag + (x[r - 1] === y[c - 1] ? 0 : 1));
+        diag = up;
+      }
+    }
+    return 1 - row[y.length] / max;
+  }
+  function hits(text, lit) {
+    const out = [];
+    for (let i = text.indexOf(lit); i !== -1 && out.length <= MAX_HITS; i = text.indexOf(lit, i + 1)) out.push(i);
+    return out.length > MAX_HITS ? [] : out;
+  }
+  function contextScore(text, start, end, { prefix, suffix }) {
+    return commonSuffixLen(text.slice(Math.max(0, start - prefix.length), start), prefix) + commonPrefixLen(text.slice(end, end + suffix.length), suffix);
+  }
+  function fuzzy(text, anchor) {
+    const { exact, prefix, suffix } = anchor;
+    const len = exact.length;
+    const own = len >= OWN;
+    const pre = prefix.slice(-EDGE);
+    const suf = suffix.slice(0, EDGE);
+    const add = (m, p, ctx) => m.set(p, ctx || !!m.get(p));
+    const starts = /* @__PURE__ */ new Map();
+    if (own) for (const p of hits(text, exact.slice(0, EDGE))) add(starts, p, false);
+    if (pre.length < EDGE) {
+      if (text.startsWith(pre)) add(starts, pre.length, true);
+    } else for (const p of hits(text, pre)) add(starts, p + EDGE, true);
+    const cands = [];
+    for (const [s, sctx] of starts) {
+      const after = text.slice(s, s + 80).trimStart();
+      const d = commonPrefixLen(after, suffix.trimStart());
+      if (d >= NEIGHBOUR && d > commonPrefixLen(after, exact.trimStart())) continue;
+      const win = text.slice(s, s + Math.ceil(len / SIM_BOTH) + EDGE);
+      const ends = /* @__PURE__ */ new Map();
+      if (own) for (const p of hits(win, exact.slice(-EDGE))) add(ends, s + p + EDGE, false);
+      if (suf.length < EDGE) {
+        if (win.endsWith(suf) && s + win.length === text.length) add(ends, text.length - suf.length, true);
+      } else for (const p of hits(win, suf)) add(ends, s + p, true);
+      for (const [e, ectx] of ends) {
+        if (!sctx && !ectx || e - s < len * SIM_BOTH) continue;
+        const before = text.slice(Math.max(0, e - 80), e).trimEnd();
+        const dp = commonSuffixLen(before, prefix.trimEnd());
+        if (dp >= NEIGHBOUR && dp > commonSuffixLen(before, exact.trimEnd())) continue;
+        const sim = similarity(exact, text.slice(s, e));
+        if (sim < (sctx && ectx ? SIM_BOTH : SIM_ONE)) continue;
+        cands.push({ start: s, end: e, score: sim + contextScore(text, s, e, anchor) / (prefix.length + suffix.length || 1) });
+      }
+    }
+    cands.sort((x, y) => y.score - x.score);
+    const best = cands[0];
+    if (!best || cands.some((c) => (c.end <= best.start || c.start >= best.end) && best.score - c.score < GAP)) return null;
+    return { start: best.start, end: best.end };
+  }
   function resolveAnchor(text, anchor) {
     const { exact, prefix, suffix } = anchor;
     if (!exact) return null;
@@ -73,15 +149,12 @@
     }
     const found = [];
     for (let i = text.indexOf(exact); i !== -1; i = text.indexOf(exact, i + 1)) found.push(i);
-    if (found.length === 0) return null;
-    if (found.length === 1) return { start: found[0], end: found[0] + len };
+    if (found.length === 0) return fuzzy(text, anchor);
     let best = -1;
     let bestPos = -1;
     let tie = false;
     for (const pos of found) {
-      const before = text.slice(Math.max(0, pos - prefix.length), pos);
-      const after = text.slice(pos + len, pos + len + suffix.length);
-      const score = commonSuffixLen(before, prefix) + commonPrefixLen(after, suffix);
+      const score = contextScore(text, pos, pos + len, anchor);
       if (score > best) {
         best = score;
         bestPos = pos;
@@ -90,7 +163,9 @@
         tie = true;
       }
     }
-    return tie ? null : { start: bestPos, end: bestPos + len };
+    if (tie) return null;
+    if (len < OWN && best < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor);
+    return { start: bestPos, end: bestPos + len };
   }
   var nodeMapCache = /* @__PURE__ */ new WeakMap();
   function nodeMap(index2) {
@@ -300,12 +375,20 @@
       CSS.highlights.set(name, h);
     }
   }
+  var cacheText = "";
+  var posCache = /* @__PURE__ */ new Map();
   function resolveAll(force) {
     const idx = getIndex();
+    if (idx.text !== cacheText) {
+      cacheText = idx.text;
+      posCache.clear();
+    }
     const next = /* @__PURE__ */ new Map();
     const results = [];
     for (const [id, anchor] of anchors) {
-      const pos = resolveAnchor(idx.text, anchor);
+      const key = JSON.stringify(anchor);
+      if (!posCache.has(key)) posCache.set(key, resolveAnchor(idx.text, anchor));
+      const pos = posCache.get(key);
       const range = pos ? offsetsToRange(idx, pos.start, pos.end) : null;
       if (pos && range) {
         next.set(id, { ...pos, range });
@@ -316,9 +399,9 @@
     }
     resolved = next;
     paintHighlights();
-    const key = JSON.stringify(results);
-    if (force || key !== lastResultsKey) {
-      lastResultsKey = key;
+    const resultsKey = JSON.stringify(results);
+    if (force || resultsKey !== lastResultsKey) {
+      lastResultsKey = resultsKey;
       post({ type: "marko:anchors-resolved", results });
     }
   }

@@ -157,7 +157,7 @@ func attr(n *html.Node, key string) (string, bool) {
 	return "", false
 }
 
-func (r *Renderer) renderMarkdown(src string) (Page, error) {
+func (r *Renderer) renderMarkdown(src string, embed Embed) (Page, error) {
 	fmTitle, body := splitFrontmatter(src)
 	ctx := parser.NewContext(parser.WithIDs(&idGen{used: map[string]bool{}}))
 	var buf bytes.Buffer
@@ -176,7 +176,7 @@ func (r *Renderer) renderMarkdown(src string) (Page, error) {
 	}
 
 	clean := policy.Sanitize(raw)
-	var relImg, hasContent = 0, false
+	imgs, hasContent := newImages(), false
 	h1 := ""
 	for _, n := range fragment(clean) {
 		walk(n, func(n *html.Node) {
@@ -186,7 +186,7 @@ func (r *Renderer) renderMarkdown(src string) (Page, error) {
 			case n.Type == html.ElementNode && n.DataAtom == atom.Img:
 				hasContent = true
 				if v, _ := attr(n, "src"); isRelative(v) {
-					relImg++
+					imgs.add(v)
 				}
 			case n.Type == html.ElementNode && n.DataAtom == atom.H1 && h1 == "":
 				h1 = textOf(n)
@@ -198,6 +198,9 @@ func (r *Renderer) renderMarkdown(src string) (Page, error) {
 		title = h1
 	}
 
+	uris, missing, dup := imgs.resolve(embed)
+	clean = embedMarkdown(clean, uris) // sau sanitize: chỉ <img> có ảnh bị viết lại
+
 	var page strings.Builder
 	page.WriteString(`<!DOCTYPE html><html lang="vi"><head>`)
 	page.WriteString(r.viewerTag())
@@ -205,7 +208,7 @@ func (r *Renderer) renderMarkdown(src string) (Page, error) {
 		`<style data-marko-ui>` + r.theme + `</style></head><body><main data-marko-root>`)
 	page.WriteString(clean)
 	page.WriteString(`</main></body></html>`)
-	return Page{HTML: page.String(), CSP: r.CSP("markdown"), Title: title, Warnings: warnings(relImg, 0, scripts), Empty: !hasContent}, nil
+	return Page{HTML: page.String(), CSP: r.CSP("markdown"), Title: title, Warnings: warnings(missing, dup, 0, scripts), Empty: !hasContent}, nil
 }
 
 func walk(n *html.Node, fn func(*html.Node)) {

@@ -99,10 +99,12 @@ export async function inviteApi(ctx: APIRequestContext, projectId: string, email
   expect(res.status(), await res.text()).toBe(200)
 }
 
-// Mời một người dùng vào project rồi họ nhận lời mời. Không mời B: journey.spec dùng hộp thư của B và lấy mail mời đầu tiên khớp.
+// Mời một người dùng vào project rồi họ nhận lời mời. Tìm mail theo tên project vì các spec dùng chung hộp thư.
 export async function addMember(projectId: string, who: Who, email: string) {
-  await inviteApi(await apiFor("a"), projectId, email)
-  const token = await waitForLink(email, "mời bạn tham gia project", /\/invite\/([A-Za-z0-9_-]+)/)
+  const a = await apiFor("a")
+  await inviteApi(a, projectId, email)
+  const { name } = (await (await a.get(`/api/projects/${projectId}`)).json()) as { name: string }
+  const token = await waitForLink(email, name, /\/invite\/([A-Za-z0-9_-]+)/)
   const res = await (await apiFor(who)).post("/api/invitations/accept", { headers: origin, data: { token } })
   expect(res.status(), await res.text()).toBe(200)
 }

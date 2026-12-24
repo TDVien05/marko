@@ -118,15 +118,21 @@ Chỉ chấp nhận tài khoản có `email_verified`. Tài khoản được kh�
 
 ## Sao lưu và khôi phục
 
-```bash
-# sao lưu (dev, qua docker compose)
-docker compose exec -T db pg_dump -U marko -Fc marko > marko-$(date +%F).dump
+Hai script bash (Git Bash trên Windows) chạy `pg_dump` và `pg_restore` trong container `postgres:16-alpine`, nên cần Docker đang chạy. Đặt `PG_IMAGE` nếu server Postgres mới hơn 16 (`pg_dump` từ chối server mới hơn nó).
 
-# khôi phục vào database trống
-docker compose exec -T db pg_restore -U marko -d marko --clean --if-exists < marko-2026-12-24.dump
+```bash
+export DATABASE_URL='postgres://marko:marko@host.docker.internal:5432/marko?sslmode=disable'   # dev
+bash scripts/backup.sh [thư mục]        # mặc định ./backups: marko-<UTC>.dump, giữ 7 bản mới nhất
+bash scripts/restore-check.sh backups/marko-....dump   # khôi phục vào Postgres tạm, so số dòng từng bảng
 ```
 
-Production: chạy `pg_dump` hằng ngày, giữ 7 bản và thử khôi phục định kỳ.
+- Dev: dùng `host.docker.internal`, không dùng `localhost` (trong container đó là chính nó). Railway: dùng URL công khai của Postgres với `sslmode=require`.
+- Mật khẩu trong `DATABASE_URL` được tách sang `PGPASSWORD`, không hiện trong danh sách tiến trình. Script lỗi thì thoát khác 0, không đụng bản cũ và không in URL.
+- Để `DATABASE_URL` trong `~/.marko-backup.env` (`chmod 600`, ngoài repo). Ví dụ cron: `0 3 * * * . ~/.marko-backup.env && export DATABASE_URL && bash /đường/dẫn/marko/scripts/backup.sh ~/marko-backups`. Windows chạy từ PowerShell (Git Bash sẽ đổi `/Create` thành đường dẫn): `schtasks /Create /SC DAILY /ST 03:00 /TN MarkoBackup /TR "bash -lc '...'"`. Chạy mỗi ngày một lần, vì script giữ 7 **bản** chứ không phải 7 ngày.
+- Khôi phục thật vào một database **trống** (tạo Postgres mới, khôi phục xong mới trỏ `DATABASE_URL` của api sang), với URL đó trong `DATABASE_URL`: `bash -c '. scripts/_pg.sh; pg pg_restore --no-owner --no-acl --exit-on-error -d "$db_url"' < backups/marko-....dump`.
+- `restore-check` so với database đang chạy, nên chạy ngay sau backup. Có người dùng cùng lúc thì `sessions` hay `comments` có thể lệch.
+- File dump chứa toàn bộ tài liệu, email và ảnh: để ngoài repo, trên ổ đĩa mã hoá.
+- Railway có [backup sẵn](https://docs.railway.com/volumes/backups) (tab Backups, giữ 6 ngày, tính tiền theo dung lượng, chỉ khôi phục trong cùng project và environment). Xoá volume thì mất cả backup, nên vẫn cần bản dump ở ngoài.
 
 ## Giới hạn
 
@@ -134,5 +140,6 @@ Production: chạy `pg_dump` hằng ngày, giữ 7 bản và thử khôi phục 
 - Body JSON tối đa 64 KB. Comment 1 đến 5.000 ký tự. Vùng chọn tối đa 2.000 ký tự.
 - Mỗi lần mời tối đa 20 email. Lời mời hết hạn sau 7 ngày, link đăng nhập sau 15 phút, session sau 30 ngày không dùng.
 - Giới hạn tần suất (lưu trong bộ nhớ, **chỉ đúng khi chạy một instance**): link đăng nhập 5 lần/giờ mỗi email và 30 lần/giờ mỗi IP người dùng (qua Vercel thêm trần 600 lần/giờ mỗi IP kết nối); lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; comment 30/phút mỗi người. Chạy nhiều instance thì phải chuyển bộ đếm sang Redis hoặc Postgres.
-- Ảnh trong tài liệu chỉ nhận `https` và `data:`; đường dẫn tương đối hiện khung thay thế.
+- Ảnh trong tài liệu: `https`, `data:`, hoặc ảnh cục bộ do admin upload kèm (PNG, JPEG, GIF, WebP; tối đa 2 MB mỗi ảnh, 7 MB và 50 ảnh mỗi tài liệu, 200 ảnh/giờ mỗi người). Ảnh khớp theo tên file cuối, không phân biệt hoa thường, thư mục bị bỏ qua; hai ảnh cùng tên ở khác thư mục thì phải đổi tên. Ảnh nằm trong Postgres nên database và file sao lưu lớn nhanh hơn: theo dõi dung lượng volume. Ảnh chưa có hiện khung thay thế.
+- File tải về là file gốc, không kèm ảnh.
 - File HTML được chạy script trong iframe sandbox (không có `allow-same-origin`), không gọi được mạng. Xem SPEC mục 6.3.

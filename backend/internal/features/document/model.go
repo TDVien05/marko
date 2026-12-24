@@ -44,6 +44,17 @@ type VersionResult struct {
 	Warnings []render.Warning `json:"warnings"`
 }
 
+type WarningsResult struct {
+	Warnings []render.Warning `json:"warnings"`
+}
+
+// imageMeta là ảnh hiệu lực của một version, chưa đọc data.
+type imageMeta struct {
+	ID      uuid.UUID
+	Version int // version chứa ảnh
+	Size    int
+}
+
 // versionRef là thông tin tối thiểu để kiểm tra quyền trên một version.
 type versionRef struct {
 	ID        uuid.UUID

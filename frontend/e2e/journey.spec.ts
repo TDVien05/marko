@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test"
 import { apiFor, threadsOf } from "./support/api"
 import { BASE_URL, ORIGIN, fixture, readState, recordProject, storagePath, type Who } from "./support/env"
@@ -6,6 +7,7 @@ import { readHighlightTexts, selectWholeElement, threadWith, waitReaderReady } f
 
 // Luồng chính (SPEC mục 12, các mục 1 đến 4 và 7). Chạy tuần tự, các test sau dựa vào trạng thái của test trước.
 const QUOTE = "Đoạn văn này sẽ được góp ý trong bài kiểm thử E2E."
+const QUOTE_EDITED = "Đoạn văn này sẽ được góp ý ngoài bài kiểm thử E2E." // đổi một chữ ở đoạn đang có thread
 const MARKER = "xem giúp đoạn này nhé"
 const REPLY = "đã nhận, sẽ sửa"
 const INNER = "Đoạn nằm trong khung cuộn để kiểm tra việc tìm thread."
@@ -24,7 +26,7 @@ async function ctxFor(browser: Browser, who: Who): Promise<BrowserContext> {
   return ctx
 }
 
-async function uploadNewVersion(page: Page, docTitle: string, file: string) {
+async function uploadNewVersion(page: Page, docTitle: string, file: string | { name: string; mimeType: string; buffer: Buffer }) {
   await page.getByRole("button", { name: `Hành động cho ${docTitle}` }).click()
   await page.getByRole("menuitem", { name: "Upload version mới" }).click()
   const dialog = page.getByRole("dialog", { name: "Upload version mới" })
@@ -84,7 +86,7 @@ test.describe("luồng chính", () => {
     await pageA.getByRole("button", { name: "Gửi lời mời" }).click()
     await expect(pageA.getByText(s.users.b.email).first()).toBeVisible()
 
-    const token = await waitForLink(s.users.b.email, "mời bạn tham gia project", /\/invite\/([A-Za-z0-9_-]+)/)
+    const token = await waitForLink(s.users.b.email, `E2E luồng chính ${s.runId}`, /\/invite\/([A-Za-z0-9_-]+)/)
 
     // C mở link của B: thấy "Sai tài khoản", không có nút tham gia.
     const pageC = await (await ctxFor(browser, "c")).newPage()
@@ -185,7 +187,15 @@ test.describe("luồng chính", () => {
     await expect.poll(() => readHighlightTexts(frameV2), { timeout: 15_000 }).toContain(QUOTE)
     await expect(pageB.getByRole("region", { name: /Đoạn gốc đã thay đổi/ })).toHaveCount(0)
 
-    // Version 3: đoạn có thread bị xoá, thread thành orphan và vẫn hiện trích dẫn gốc.
+    // Sửa một ký tự trong đoạn có thread rồi upload: thread vẫn tô đúng đoạn mới, không thành orphan.
+    const edited = readFileSync(fixture("sample-v2.md"), "utf8").replace(QUOTE, QUOTE_EDITED)
+    await uploadNewVersion(pageA, MD_TITLE, { name: "sample-v2.md", mimeType: "text/markdown", buffer: Buffer.from(edited) })
+    await pageB.goto(`/p/${projectId}/d/${mdId}`)
+    const frameEdited = await waitReaderReady(pageB, "Đoạn mới được chèn ở đầu version 2")
+    await expect.poll(() => readHighlightTexts(frameEdited), { timeout: 15_000 }).toContain(QUOTE_EDITED)
+    await expect(pageB.getByRole("region", { name: /Đoạn gốc đã thay đổi/ })).toHaveCount(0)
+
+    // Version 4: đoạn có thread bị xoá, thread thành orphan và vẫn hiện trích dẫn gốc.
     await uploadNewVersion(pageA, MD_TITLE, fixture("sample-v3.md"))
     await pageB.goto(`/p/${projectId}/d/${mdId}`)
     await waitReaderReady(pageB, "Cú pháp cơ bản")
@@ -209,7 +219,7 @@ test.describe("luồng chính", () => {
     await expect(pageB.getByText("Có version mới")).toHaveCount(0, { timeout: 15_000 })
     const after = await pageB.getByRole("combobox", { name: "Chọn version" }).textContent()
     expect(after).not.toBe(before)
-    expect(after).toContain("Version 4")
+    expect(after).toContain("Version 5") // sau bước sửa ký tự và sample-v3 thì sample.md là version 5
   })
 
   test("?thread= mở đúng thread và cuộn tới đoạn trong khung cuộn của file HTML", async ({ browser }) => {

@@ -8,6 +8,7 @@ Bổ sung cho [SPEC.md](../SPEC.md). Phạm vi hiện tại là các yêu cầu 
 docker-compose.yml        db (postgres:16-alpine), mailpit, api (golang:1.26, mount source)
 Dockerfile                production: build frontend + Go -> một image, một origin
 frontend/vercel.json      frontend trên Vercel: chuyển /api sang backend, SPA fallback, header bảo mật
+scripts/                  backup.sh, restore-check.sh (sao lưu Postgres, xem README)
 backend/                  module "marko"
   cmd/server/main.go      nối dependency, graceful shutdown
   migrations/             *.sql, embed, goose chạy khi khởi động
@@ -15,7 +16,7 @@ backend/                  module "marko"
   internal/features/
     auth/ project/ member/ invitation/ document/ comment/ notification/
       controller.go service.go repository.go model.go
-    document/render/      markdown.go html.go theme.css
+    document/render/      markdown.go html.go images.go theme.css
     document/viewer/      viewer.js (build từ frontend), embed.go
 frontend/
   src/app/                router, providers, layout
@@ -92,7 +93,11 @@ type Doc = {
   updatedBy: Person | null; updatedAt: string            // của version mới nhất
 }
 type Version = { id: string; number: number; filename: string; uploadedBy: Person | null; createdAt: string }
-type Warning = { code: "RELATIVE_IMAGES" | "RELATIVE_ASSETS" | "SCRIPTS_REMOVED"; count: number }
+type Warning = {
+  code: "RELATIVE_IMAGES" | "DUPLICATE_IMAGES" | "RELATIVE_ASSETS" | "SCRIPTS_REMOVED"
+  count: number
+  names?: string[]   // chỉ hai mã ảnh: tên file cuối, giữ hoa thường, tối đa 50
+}
 type Anchor = { exact: string; prefix: string; suffix: string; start: number; end: number }
 type Comment = {
   id: string; author: Person | null; body: string        // "" khi deleted
@@ -213,10 +218,15 @@ create table notifications (
 | `PATCH /api/documents/{id}` | `{title}` | `Doc` |
 | `DELETE /api/documents/{id}` | | 204 |
 | `POST /api/documents/{id}/versions` | multipart, field `file` | 201 `{version: Version, warnings: Warning[]}` |
+| `POST /api/documents/{id}/images` | multipart, field `file`, một ảnh | 200 `{warnings: Warning[]}`: cảnh báo còn lại của version mới nhất. Chỉ admin |
+| `GET /api/documents/{id}/warnings` | | 200 `{warnings: Warning[]}`. Chỉ admin |
 | `GET /api/versions/{id}/render` | | HTML |
 | `GET /api/versions/{id}/download` | | `attachment`, `application/octet-stream`, tên file theo RFC 5987 |
 
 - Kiểm tra khi upload: đuôi file, dung lượng, UTF-8 hợp lệ, không có ký tự NUL (PostgreSQL không lưu được), có nội dung. Bỏ BOM, đổi `\r\n` và `\r` thành `\n`, chuẩn hoá NFC.
+- `RELATIVE_IMAGES` đếm số **file khác nhau** còn thiếu. `POST .../versions` không tính ảnh đã có từ version trước là thiếu. `DUPLICATE_IMAGES`: hai đường dẫn khác thư mục cùng tên file, không nhúng ảnh nào trong nhóm.
+- Ảnh khớp theo khoá = tên file cuối, NFC, chữ thường (`imageKey`: cắt từ `?` hoặc `#`, giải mã `%`, `\` thành `/`, `path.Clean`). Ảnh gắn vào version mới nhất; ảnh hiệu lực của version N là bản có `version_number` lớn nhất không vượt N cho mỗi tên.
+- Lỗi của `POST .../images`: 415 `UNSUPPORTED_FILE` (không phải PNG, JPEG, GIF, WebP, xét theo nội dung), 413 `FILE_TOO_LARGE` (ảnh quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB), 400 `INVALID_INPUT` (tài liệu không dùng ảnh tên này, tên trùng thư mục, hoặc quá 50 ảnh), 429 (200 ảnh mỗi giờ mỗi người, khoá `image:<actor>`, tách khỏi giới hạn upload tài liệu). Thêm ảnh khoá theo thứ tự như upload version (`projects.Touch` rồi `LockDoc`) và không đổi version hay `updated_at` của tài liệu.
 - Tiêu đề dài hơn 200 ký tự thì cắt. Version mới không đổi tiêu đề.
 - ID heading của Markdown: chữ thường, giữ chữ Unicode (tiếng Việt) và số, khoảng trắng thành `-`, trùng thì thêm `-1`, `-2`.
 
@@ -254,13 +264,14 @@ Project trước mọi khoá khác. `projects.Touch` là câu lệnh **đầu ti
 
 ## 6. Render
 
-Response của `/render` luôn có: CSP theo SPEC mục 6.3, `Cache-Control: private, no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, ETag từ version ID và hash của (viewer.js, theme.css, hằng số phiên bản renderer, `APP_ORIGIN`). Kiểm tra quyền trước khi trả 304. Lỗi của `/render` là JSON như thường lệ.
+Response của `/render` luôn có: CSP theo SPEC mục 6.3, `Cache-Control: private, no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, ETag từ version ID và hash của (viewer.js, theme.css, hằng số phiên bản renderer, `APP_ORIGIN`), thêm 8 byte đầu SHA-256 của các cặp (tên, id) ảnh đang dùng nếu có (`"<versionId>-<salt>[-<hash ảnh>]"`). Kiểm tra quyền trước khi trả 304. Lỗi của `/render` là JSON như thường lệ.
 
 ```html
 <!-- viewer luôn là con đầu tiên của <head>, chạy trước script của tài liệu -->
 <script data-marko-ui data-app-origin="http://localhost:5173">/* viewer.js, nguyên văn */</script>
 ```
 
+- Ảnh cục bộ nhúng **sau** sanitize bằng cách viết lại riêng thẻ `<img>` (Markdown: tokenizer, các token khác giữ nguyên từng byte; HTML: sửa `src` trên cây, bỏ `srcset` và `sizes`). `src` là `data:` với loại ảnh lấy từ database; CSP không đổi. Tổng URI nhúng tối đa 10 MB mỗi trang, tính theo từng lần xuất hiện. Tải về vẫn là file gốc, không kèm ảnh.
 - Hash CSP tính trên đúng nội dung chèn vào. `viewer.js` không được chứa `</script`.
 - **Markdown:** `<html lang="vi"><head>viewer, theme</head><body><main data-marko-root>…</main></body>`. Raw HTML trong Markdown được giữ rồi sanitize; `style`, `svg`, `script`, `iframe`, `form` bị bỏ.
 - **HTML:** chèn vào `<head>` gốc. Gốc văn bản là `document.body`. Không có `<style>`, `<link rel=stylesheet>`, thuộc tính `style` và script ngoài nào thì chèn thêm theme.
@@ -279,7 +290,7 @@ offsetsToRange(index, start: number, end: number): Range | null
 
 - `collectText` bỏ text trong `script`, `style`, `noscript`, `template` và `[data-marko-ui]`. Không thêm dấu phân cách giữa các khối.
 - `prefix` và `suffix` không được cắt đôi surrogate pair. JSON của Go sẽ biến nửa ký tự thành `U+FFFD` và làm sai so khớp.
-- `resolveAnchor` theo đúng thuật toán ở SPEC mục 6.4.
+- `resolveAnchor` theo đúng thuật toán ở SPEC mục 6.4 (gồm tìm gần đúng). Viewer giữ cache kết quả theo anchor và chỉ xoá khi text tài liệu đổi. Các message dưới đây không đổi.
 
 ```ts
 // iframe -> cha

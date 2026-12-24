@@ -21,7 +21,11 @@ export type Doc = {
 }
 export type Version = { id: string; number: number; filename: string; uploadedBy: Person | null; createdAt: string }
 export type DocDetail = Doc & { versions: Version[] }
-export type Warning = { code: "RELATIVE_IMAGES" | "RELATIVE_ASSETS" | "SCRIPTS_REMOVED"; count: number }
+export type Warning = {
+  code: "RELATIVE_IMAGES" | "DUPLICATE_IMAGES" | "RELATIVE_ASSETS" | "SCRIPTS_REMOVED"
+  count: number
+  names?: string[] // chỉ hai mã ảnh: tên file cuối, tối đa 50
+}
 export type Comment = {
   id: string; author: Person | null; body: string
   mentions: Person[]; createdAt: string; editedAt: string | null; deleted: boolean

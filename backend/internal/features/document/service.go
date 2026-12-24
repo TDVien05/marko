@@ -2,7 +2,13 @@ package document
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"math"
+	"net/http"
 	"path"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -22,7 +28,15 @@ import (
 	"marko/internal/platform/ratelimit"
 )
 
-const MaxFileBytes = 2 << 20
+const (
+	MaxFileBytes  = 2 << 20
+	maxImages     = 50      // ảnh đang dùng của một tài liệu
+	maxImageTotal = 7 << 20 // tổng byte ảnh đang dùng (base64 còn khoảng 9,4 MB, dưới render.MaxEmbedBytes)
+	latestVersion = math.MaxInt32
+	imagesPerHour = 200
+)
+
+var imageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
 
 type Service struct {
 	pool     *pgxpool.Pool
@@ -81,7 +95,7 @@ type prepared struct {
 }
 
 // prepare kiểm tra và chuẩn hoá file upload: đuôi, dung lượng, UTF-8, NUL, BOM, xuống dòng, NFC, có nội dung.
-func (s *Service) prepare(filename string, data []byte) (*prepared, error) {
+func (s *Service) prepare(filename string, data []byte, embed render.Embed) (*prepared, error) {
 	filename = cleanFilename(filename)
 	format := formatOf(filename)
 	if format == "" {
@@ -100,7 +114,7 @@ func (s *Service) prepare(filename string, data []byte) (*prepared, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, empty
 	}
-	page, err := s.renderer.Render(format, text)
+	page, err := s.renderer.RenderWith(format, text, embed)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +152,7 @@ func (s *Service) Create(ctx context.Context, actor, pid uuid.UUID, filename str
 	if err := s.allowUpload(actor); err != nil {
 		return UploadResult{}, err
 	}
-	p, err := s.prepare(filename, data)
+	p, err := s.prepare(filename, data, nil)
 	if err != nil {
 		return UploadResult{}, err
 	}
@@ -242,7 +256,12 @@ func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, filena
 	if err := s.allowUpload(actor); err != nil {
 		return VersionResult{}, err
 	}
-	p, err := s.prepare(filename, data)
+	// Ảnh đã có không tính là thiếu khi version mới dùng lại.
+	have, err := s.repo.Images(ctx, s.pool, docID, latestVersion)
+	if err != nil {
+		return VersionResult{}, err
+	}
+	p, err := s.prepare(filename, data, present(have))
 	if err != nil {
 		return VersionResult{}, err
 	}
@@ -302,7 +321,24 @@ func (s *Service) RenderETag(ctx context.Context, actor, vid uuid.UUID) (etag, c
 	if err != nil {
 		return "", "", err
 	}
-	return `"` + vid.String() + "-" + s.renderer.Salt() + `"`, s.renderer.CSP(ref.Format), nil
+	imgs, err := s.repo.Images(ctx, s.pool, ref.DocID, ref.Number)
+	if err != nil {
+		return "", "", err
+	}
+	etag = vid.String() + "-" + s.renderer.Salt()
+	if len(imgs) > 0 { // đổi ảnh thì ETag đổi
+		names := make([]string, 0, len(imgs))
+		for n := range imgs {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		h := sha256.New()
+		for _, n := range names {
+			h.Write([]byte(n + "\x00" + imgs[n].ID.String() + "\x00"))
+		}
+		etag += "-" + hex.EncodeToString(h.Sum(nil)[:8])
+	}
+	return `"` + etag + `"`, s.renderer.CSP(ref.Format), nil
 }
 
 func (s *Service) Render(ctx context.Context, vid uuid.UUID) (render.Page, error) {
@@ -317,7 +353,124 @@ func (s *Service) Render(ctx context.Context, vid uuid.UUID) (render.Page, error
 	if err != nil {
 		return render.Page{}, err
 	}
-	return s.renderer.Render(ref.Format, content)
+	imgs, err := s.repo.Images(ctx, s.pool, ref.DocID, ref.Number)
+	if err != nil {
+		return render.Page{}, err
+	}
+	var qerr error
+	total := 0
+	page, err := s.renderer.RenderWith(ref.Format, content, func(key string) (string, bool) {
+		m, ok := imgs[key]
+		if !ok {
+			return "", false
+		}
+		if qerr != nil || total+m.Size > maxImageTotal {
+			return "", true
+		}
+		ct, data, err := s.repo.ImageData(ctx, s.pool, ref.DocID, key, m.Version)
+		if err != nil {
+			qerr = err
+			return "", true
+		}
+		total += len(data)
+		return "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(data), true
+	})
+	if qerr != nil {
+		return render.Page{}, qerr
+	}
+	return page, err
+}
+
+// present: embed chỉ hỏi ảnh có hay chưa, không đọc data.
+func present(have map[string]imageMeta) render.Embed {
+	return func(key string) (string, bool) { _, ok := have[key]; return "", ok }
+}
+
+// Warnings trả cảnh báo của version mới nhất, tính theo ảnh đã có.
+func (s *Service) Warnings(ctx context.Context, actor, docID uuid.UUID) (WarningsResult, error) {
+	if _, err := s.access(ctx, actor, docID, true); err != nil {
+		return WarningsResult{}, err
+	}
+	format, _, content, err := s.repo.Latest(ctx, s.pool, docID)
+	if err != nil {
+		return WarningsResult{}, err
+	}
+	have, err := s.repo.Images(ctx, s.pool, docID, latestVersion)
+	if err != nil {
+		return WarningsResult{}, err
+	}
+	page, err := s.renderer.RenderWith(format, content, present(have))
+	return WarningsResult{page.Warnings}, err
+}
+
+// AddImage thêm hoặc thay ảnh của version mới nhất; ảnh phải được tài liệu dùng.
+func (s *Service) AddImage(ctx context.Context, actor, docID uuid.UUID, filename string, data []byte) (WarningsResult, error) {
+	pid, err := s.access(ctx, actor, docID, true)
+	if err != nil {
+		return WarningsResult{}, err
+	}
+	if !s.limiter.Allow("image:"+actor.String(), 1, imagesPerHour, time.Hour) {
+		return WarningsResult{}, httpx.RateLimited()
+	}
+	ct := http.DetectContentType(data) // theo nội dung, không theo tên hay header của client
+	if !imageTypes[ct] {
+		return WarningsResult{}, httpx.New(415, "UNSUPPORTED_FILE", "Chỉ nhận ảnh PNG, JPEG, GIF và WebP.")
+	}
+	if len(data) > MaxFileBytes {
+		return WarningsResult{}, httpx.New(413, "FILE_TOO_LARGE", "Ảnh lớn hơn 2 MB.")
+	}
+	key := strings.ToLower(norm.NFC.String(cleanFilename(filename)))
+	if key == "" {
+		return WarningsResult{}, httpx.Invalid("Ảnh phải có tên.")
+	}
+	var out WarningsResult
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem Create
+			return err
+		}
+		if _, found, err := s.repo.LockDoc(ctx, tx, docID); err != nil {
+			return err
+		} else if !found {
+			return httpx.NotFound()
+		}
+		format, n, content, err := s.repo.Latest(ctx, tx, docID)
+		if err != nil {
+			return err
+		}
+		have, err := s.repo.Images(ctx, tx, docID, latestVersion)
+		if err != nil {
+			return err
+		}
+		id := uuid.New()
+		have[key] = imageMeta{ID: id, Version: n, Size: len(data)}
+		used := map[string]bool{}
+		page, err := s.renderer.RenderWith(format, content, func(k string) (string, bool) {
+			used[k] = true
+			return present(have)(k)
+		})
+		if err != nil {
+			return err
+		}
+		if !used[key] {
+			return httpx.Invalid("Tài liệu không dùng ảnh tên này, hoặc tên này trùng ở nhiều thư mục.")
+		}
+		count, total := 0, 0
+		for k := range used {
+			if m, ok := have[k]; ok {
+				count++
+				total += m.Size
+			}
+		}
+		if count > maxImages {
+			return httpx.Invalid("Tài liệu dùng tối đa 50 ảnh.")
+		}
+		if total > maxImageTotal {
+			return httpx.New(413, "FILE_TOO_LARGE", "Tổng dung lượng ảnh của tài liệu vượt 7 MB.")
+		}
+		out = WarningsResult{page.Warnings}
+		return s.repo.UpsertImage(ctx, tx, id, docID, n, key, ct, data)
+	})
+	return out, err
 }
 
 func (s *Service) Download(ctx context.Context, actor, vid uuid.UUID) (filename, content string, err error) {

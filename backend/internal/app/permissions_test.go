@@ -65,7 +65,7 @@ func (e *env) newFixture() *fixture {
 	f.other = e.newUser("Người ngoài")
 	e.addMember(f.pid, f.member, "member")
 	e.addMember(f.pid, f.target, "member")
-	f.docID, f.versionID = e.uploadDoc(f.admin, f.pid, "tai-lieu.md", "# Tiêu đề\n\nĐoạn văn thử nghiệm.\n")
+	f.docID, f.versionID = e.uploadDoc(f.admin, f.pid, "tai-lieu.md", "# Tiêu đề\n\nĐoạn văn thử nghiệm.\n\n![Minh hoạ](anh.png)\n")
 	f.threadID, f.commentID = e.thread(f.member, f.docID, f.versionID, "Bình luận mẫu")
 	f.replyID = uuid.New()
 	e.must(e.do(http.MethodPost, "/api/threads/"+f.threadID.String()+"/comments", f.target,
@@ -167,6 +167,15 @@ var endpoints = []endpoint{
 	{"POST /api/documents/{id}/versions", func(f *fixture, u *user) (string, string, any) {
 		return http.MethodPost, "/api/documents/" + f.docID.String() + "/versions", file{"v2.md", []byte("# Tiêu đề\n\nBản mới")}
 	}, [4]expect{anon: e401, outsider: e404, member: e403, admin: ok(201)}},
+
+	// Ảnh của tài liệu: chỉ admin. Tài liệu trong fixture dùng anh.png nên admin upload được.
+	{"POST /api/documents/{id}/images", func(f *fixture, u *user) (string, string, any) {
+		return http.MethodPost, "/api/documents/" + f.docID.String() + "/images", file{"anh.png", png(7)}
+	}, [4]expect{anon: e401, outsider: e404, member: e403, admin: ok(200)}},
+
+	{"GET /api/documents/{id}/warnings", func(f *fixture, u *user) (string, string, any) {
+		return http.MethodGet, "/api/documents/" + f.docID.String() + "/warnings", nil
+	}, [4]expect{anon: e401, outsider: e404, member: e403, admin: ok(200)}},
 
 	{"GET /api/versions/{id}/render", func(f *fixture, u *user) (string, string, any) {
 		return http.MethodGet, "/api/versions/" + f.versionID.String() + "/render", nil

@@ -13,7 +13,7 @@ export function PrivacyPage() {
       <Section title="1. Dữ liệu Marko lưu">
         <ul>
           <li><strong>Tài khoản:</strong> email, tên hiển thị và đường dẫn ảnh đại diện nếu bạn đăng nhập bằng Google. Marko không có mật khẩu.</li>
-          <li><strong>Nội dung:</strong> project, tài liệu và các version bạn upload, comment, lượt nhắc tên, thời điểm tạo và sửa.</li>
+          <li><strong>Nội dung:</strong> project, tài liệu, ảnh kèm theo và các version bạn upload, comment, lượt nhắc tên, thời điểm tạo và sửa.</li>
           <li><strong>Thông báo:</strong> ai đã nhắc bạn, trả lời hoặc upload version mới, trên tài liệu nào, cùng trạng thái bạn đã đọc hay chưa. Đoạn trích đầu comment được hiện lại trong thông báo và email.</li>
           <li><strong>Lời mời:</strong> email của người được mời, vai trò và người mời, kể cả khi người đó chưa có tài khoản.</li>
           <li><strong>Phiên đăng nhập:</strong> mã phiên và mã trong link đăng nhập, chỉ lưu dưới dạng đã băm.</li>

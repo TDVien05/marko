@@ -1,2 +1,3 @@
 * text=auto eol=lf
 backend/internal/features/document/viewer/viewer.js linguist-generated
+*.sh text eol=lf

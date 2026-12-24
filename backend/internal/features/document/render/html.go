@@ -10,7 +10,7 @@ import (
 
 // renderHTML KHÔNG sanitize: chỉ bỏ <base>, <meta http-equiv=refresh> và meta CSP, rồi chèn
 // viewer làm con đầu tiên của <head>. Các nội dung khác (script, style) giữ nguyên.
-func (r *Renderer) renderHTML(src string) (Page, error) {
+func (r *Renderer) renderHTML(src string, embed Embed) (Page, error) {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
 		return Page{}, err
@@ -20,8 +20,10 @@ func (r *Renderer) renderHTML(src string) (Page, error) {
 		head              *html.Node
 		title, h1         string
 		hasText, hasMedia bool
-		relImg, relAsset  int
-		ownStyle          bool // đã có CSS riêng hoặc script ngoài: không chèn theme
+		relAsset          int
+		imgs              = newImages()
+		imgNodes          []*html.Node // <img> có src tương đối
+		ownStyle          bool         // đã có CSS riêng hoặc script ngoài: không chèn theme
 		haveTitle, haveH1 bool
 		skipText          = func(n *html.Node) bool { // text không hiển thị
 			for p := n.Parent; p != nil; p = p.Parent {
@@ -92,7 +94,8 @@ func (r *Renderer) renderHTML(src string) (Page, error) {
 		case atom.Img:
 			hasMedia = true
 			if v, _ := attr(n, "src"); isRelative(v) {
-				relImg++
+				imgs.add(v)
+				imgNodes = append(imgNodes, n)
 			}
 		case atom.Svg, atom.Canvas, atom.Video, atom.Audio, atom.Iframe, atom.Picture, atom.Object, atom.Embed:
 			hasMedia = true
@@ -100,6 +103,13 @@ func (r *Renderer) renderHTML(src string) (Page, error) {
 	})
 	for _, n := range remove {
 		n.Parent.RemoveChild(n)
+	}
+	uris, missing, dup := imgs.resolve(embed)
+	left := MaxEmbedBytes
+	for _, n := range imgNodes {
+		if attrs, ok := embedAttrs(n.Attr, uris, &left); ok {
+			n.Attr = attrs
+		}
 	}
 	if head == nil { // html.Parse luôn tạo head; phòng hờ
 		head = &html.Node{Type: html.ElementNode, DataAtom: atom.Head, Data: "head"}
@@ -124,5 +134,5 @@ func (r *Renderer) renderHTML(src string) (Page, error) {
 	if title == "" {
 		title = h1
 	}
-	return Page{HTML: buf.String(), CSP: r.CSP("html"), Title: title, Warnings: warnings(relImg, relAsset, 0), Empty: !hasText && !hasMedia}, nil
+	return Page{HTML: buf.String(), CSP: r.CSP("html"), Title: title, Warnings: warnings(missing, dup, relAsset, 0), Empty: !hasText && !hasMedia}, nil
 }

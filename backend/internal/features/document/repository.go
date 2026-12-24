@@ -158,3 +158,44 @@ func (Repository) Delete(ctx context.Context, q db.DBTX, id uuid.UUID) error {
 	_, err := q.Exec(ctx, `delete from documents where id=$1`, id)
 	return err
 }
+
+// Images trả ảnh hiệu lực (theo khoá tên) của version `upto`, không đọc data.
+func (Repository) Images(ctx context.Context, q db.DBTX, docID uuid.UUID, upto int) (map[string]imageMeta, error) {
+	rows, err := q.Query(ctx, `select distinct on (name) name, id, version_number, octet_length(data) from document_images
+		where document_id=$1 and version_number<=$2 order by name, version_number desc`, docID, upto)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]imageMeta{}
+	for rows.Next() {
+		var name string
+		var m imageMeta
+		if err := rows.Scan(&name, &m.ID, &m.Version, &m.Size); err != nil {
+			return nil, err
+		}
+		out[name] = m
+	}
+	return out, rows.Err()
+}
+
+func (Repository) ImageData(ctx context.Context, q db.DBTX, docID uuid.UUID, name string, version int) (contentType string, data []byte, err error) {
+	err = q.QueryRow(ctx, `select content_type, data from document_images where document_id=$1 and name=$2 and version_number=$3`,
+		docID, name, version).Scan(&contentType, &data)
+	return
+}
+
+func (Repository) UpsertImage(ctx context.Context, q db.DBTX, id, docID uuid.UUID, version int, name, contentType string, data []byte) error {
+	_, err := q.Exec(ctx, `insert into document_images (id,document_id,version_number,name,content_type,data) values ($1,$2,$3,$4,$5,$6)
+		on conflict (document_id,name,version_number) do update
+		set id=excluded.id, content_type=excluded.content_type, data=excluded.data, created_at=now()`,
+		id, docID, version, name, contentType, data)
+	return err
+}
+
+// Latest trả version mới nhất của tài liệu cùng định dạng.
+func (Repository) Latest(ctx context.Context, q db.DBTX, docID uuid.UUID) (format string, number int, content string, err error) {
+	err = q.QueryRow(ctx, `select d.format, v.number, v.content from documents d
+		join document_versions v on v.document_id=d.id where d.id=$1 order by v.number desc limit 1`, docID).Scan(&format, &number, &content)
+	return
+}

@@ -116,8 +116,8 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | DOC-5 | P0 | Admin upload version mới cho tài liệu có sẵn. Phải cùng loại file (Markdown hoặc HTML). Trùng tên file **không** tự ghi đè, admin phải chọn rõ "Upload version mới" |
 | DOC-6 | P0 | Thành viên xem và tải được mọi version. Version cũ chỉ đọc, chỉ hiện các thread tạo trên chính version đó |
 | DOC-7 | P0 | Admin xoá tài liệu sau khi xác nhận. Xoá vĩnh viễn, gồm mọi version và comment |
-| DOC-8 | P0 | Sau khi upload, hiện cảnh báo nếu file có ảnh, script hoặc CSS đường dẫn tương đối (không tải được), hoặc script trong Markdown bị loại bỏ |
-| DOC-9 | P1 | Upload ảnh kèm tài liệu và tự khớp với đường dẫn tương đối |
+| DOC-8 | P0 | Sau khi upload, hiện cảnh báo nếu file có ảnh còn thiếu (đếm số file khác nhau, kèm tên), hai ảnh cùng tên file ở khác thư mục, script hoặc CSS đường dẫn tương đối (không tải được), hoặc script trong Markdown bị loại bỏ |
+| DOC-9 | P1 | Admin upload ảnh kèm tài liệu (PNG, JPEG, GIF, WebP, tối đa 2 MB mỗi ảnh, 7 MB và 50 ảnh mỗi tài liệu). Ảnh khớp với đường dẫn tương đối theo **tên file cuối**, không phân biệt hoa thường; thư mục bị bỏ qua. Ảnh gắn vào version mới nhất và version sau dùng lại được. Thay ảnh: upload ảnh trùng tên. File tải về không kèm ảnh. Đã làm |
 | DOC-10 | P2 | So sánh khác biệt giữa hai version |
 
 ### 4.5 Trang đọc
@@ -130,7 +130,7 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | VIEW-4 | P0 | Mục lục tự sinh từ H1–H3, đánh dấu mục đang đọc. Ẩn khi có dưới 2 heading |
 | VIEW-5 | P0 | HTML giữ CSS của file. Nếu file không có CSS nào thì dùng theme của Markdown |
 | VIEW-6 | P0 | Link ngoài mở tab mới. Link `#muc` cuộn trong tài liệu |
-| VIEW-7 | P0 | Ảnh lỗi hoặc đường dẫn tương đối hiện khung thay thế kèm alt text |
+| VIEW-7 | P0 | Ảnh lỗi hoặc đường dẫn tương đối chưa có ảnh hiện khung thay thế kèm alt text |
 | VIEW-8 | P1 | Dark mode cho giao diện và Markdown. HTML giữ màu gốc |
 | VIEW-9 | P1 | Sơ đồ Mermaid và công thức toán KaTeX trong Markdown |
 
@@ -219,7 +219,8 @@ HTML ----> parse, bỏ base / meta refresh / meta CSP -------+
 ```
 
 - Chỉ lưu file gốc. HTML được tạo khi có request, nên khi vá lỗi sanitizer thì mọi tài liệu cũ được vá theo.
-- Response dùng `Cache-Control: private, no-cache` và ETag gồm ID version và phiên bản renderer. Quyền luôn được kiểm tra trước khi trả `304`.
+- Ảnh cục bộ (bảng `document_images`) được nhúng **sau** sanitize: chỉ thẻ `<img>` có ảnh khớp bị viết lại, `src` thành `data:<loại ảnh trong database>;base64,...`, phần còn lại của trang giữ nguyên từng byte. Trong HTML thì `srcset` và `sizes` của ảnh được nhúng bị bỏ. Hai đường dẫn khác thư mục cùng tên file thì không nhúng ảnh nào (`DUPLICATE_IMAGES`). Tổng dữ liệu nhúng tối đa 10 MB mỗi trang, tính theo từng lần xuất hiện; quá thì giữ `src` gốc. Không hỗ trợ `<picture>`, ảnh nền CSS, SVG hay ảnh do script tạo.
+- Response dùng `Cache-Control: private, no-cache` và ETag gồm ID version và phiên bản renderer, thêm hash các ảnh đang dùng nếu có (đổi ảnh thì ETag đổi). Quyền luôn được kiểm tra trước khi trả `304`.
 - Khi upload, nội dung được chuẩn hoá Unicode về NFC và xuống dòng về `\n`. Tiếng Việt có hai cách mã hoá dấu, không chuẩn hoá thì việc tìm lại đoạn văn có thể sai. File tải về là bản đã chuẩn hoá.
 
 ### 6.3 Cách ly nội dung
@@ -248,6 +249,8 @@ HTML:      script-src 'unsafe-inline' 'unsafe-eval' https: blob:; worker-src blo
 4. **Trang cha giữ toàn bộ dữ liệu và lời gọi API.** Iframe không nhận token, session hay nội dung comment, chỉ nhận ID thread và anchor.
 5. **Message từ iframe là không tin cậy**, vì script trong file HTML có thể giả mạo. Trang cha kiểm tra schema và giới hạn độ dài. Không message nào được tự gửi dữ liệu lên server: tạo comment luôn cần người dùng bấm nút trên giao diện của app.
 6. **Script không gọi được mạng** (`fetch`, WebSocket). Biểu đồ phải có dữ liệu nằm sẵn trong file. `localStorage` được thay bằng bản lưu trong bộ nhớ để các file có nút đổi theme không bị lỗi.
+
+Ảnh nhúng bằng `data:` nên CSP không đổi. Không có endpoint đọc ảnh riêng: ảnh chỉ ra ngoài qua `/render`, đã kiểm tra membership. Script của file HTML đọc được ảnh nhúng như đọc nội dung tài liệu.
 
 **Rủi ro chấp nhận với file HTML:** script vẫn gửi được dữ liệu ra ngoài qua URL ảnh. Thứ nó đọc được chỉ có nội dung tài liệu, đoạn đang bôi đen và anchor (gồm đoạn trích đã được comment). Script cũng có thể vẽ giao diện giả bên trong khung tài liệu.
 
@@ -285,12 +288,13 @@ Trang cha chỉ nhận message có `event.source` đúng là iframe đó và ki�
 **Thuật toán tìm lại đoạn văn**, chạy trong iframe mỗi khi mở tài liệu và mỗi khi script của file HTML làm thay đổi DOM:
 
 1. Nếu văn bản tại `start..end` bằng `exact` và `prefix`, `suffix` đều khớp: dùng vị trí đó.
-2. Tìm mọi vị trí của `exact`. Không có vị trí nào: orphan.
-3. Chấm điểm mỗi vị trí bằng số ký tự liên tiếp khớp với `prefix` (tính ngược từ cuối) cộng với `suffix` (tính từ đầu).
-4. Có đúng một vị trí thì dùng luôn. Có nhiều vị trí thì chọn vị trí có điểm cao nhất, nếu điểm đó là duy nhất.
-5. Điểm cao nhất bị trùng: orphan. Thà báo mất vị trí còn hơn gắn comment vào sai chỗ.
+2. Tìm mọi vị trí của `exact`. Chấm điểm mỗi vị trí bằng số ký tự liên tiếp khớp với `prefix` (tính ngược từ cuối) cộng với `suffix` (tính từ đầu).
+3. Có đúng một vị trí thì dùng luôn, trừ khi `exact` ngắn hơn 32 ký tự: khi đó điểm ngữ cảnh phải đạt ít nhất `min(16, độ dài prefix + suffix)`, nếu không thì chuyển sang bước 4. Có nhiều vị trí thì chọn vị trí có điểm cao nhất, nếu điểm đó là duy nhất. Điểm cao nhất bị trùng: orphan.
+4. **Tìm gần đúng** khi không có vị trí nguyên văn. Điểm đầu của đoạn là chỗ ngay sau mọi lần xuất hiện của 16 ký tự cuối của `prefix`, cộng (khi `exact` từ 32 ký tự) chỗ khớp 16 ký tự đầu của `exact`; điểm cuối đối xứng với `suffix` và 16 ký tự cuối của `exact`. Đoạn ở đầu hoặc cuối tài liệu (`prefix` hoặc `suffix` ngắn hơn 16) chỉ nhận khi khớp đúng đầu hoặc cuối văn bản. Mỗi cặp đầu và cuối cho một ứng viên, dài ít nhất 0,6 lần `exact`.
+5. Ứng viên bị loại nếu giống phần **liền sau** `exact` (từ 8 ký tự trở lên) hơn giống chính `exact` (và đối xứng ở phía trước): đoạn đó đã bị xoá, thứ còn lại chỉ là dòng kế bên. Còn lại thì tính độ giống `1 - Levenshtein / độ dài lớn hơn` (theo ký tự với `exact` đến 200 ký tự, theo từ nếu dài hơn); cần ít nhất 0,6 khi cả hai biên có ngữ cảnh, 0,8 khi chỉ một biên.
+6. Chọn ứng viên có điểm (độ giống cộng tỉ lệ khớp ngữ cảnh) cao nhất; nếu có ứng viên không chồng lấn kém dưới 0,15 thì orphan. Thà báo mất vị trí còn hơn gắn comment vào sai chỗ.
 
-Orphan vẫn hiện trong panel với đoạn trích gốc, nhãn "Đoạn gốc đã thay đổi" và link tới version ban đầu. Vẫn trả lời và resolve được. Kết quả tìm **không** ghi vào database, nên anchor gốc luôn nguyên vẹn. Tìm gần đúng khi đoạn văn bị sửa nhẹ là P1.
+Orphan vẫn hiện trong panel với đoạn trích gốc, nhãn "Đoạn gốc đã thay đổi" và link tới version ban đầu. Vẫn trả lời và resolve được. Kết quả tìm **không** ghi vào database, nên anchor gốc luôn nguyên vẹn.
 
 Tô nền bằng CSS Custom Highlight API để không sửa DOM của tài liệu. Trình duyệt không hỗ trợ thì vẫn dùng được panel, chỉ không có tô nền.
 
@@ -364,6 +368,19 @@ create table document_versions (
   unique (document_id, number),
   unique (document_id, id)
 );
+
+create table document_images (
+  id             uuid primary key,   -- đổi mỗi lần thay ảnh, dùng cho ETag
+  document_id    uuid not null,
+  version_number integer not null,   -- version mới nhất lúc upload
+  name           text not null,      -- tên file cuối, NFC, chữ thường
+  content_type   text not null check (content_type in ('image/png', 'image/jpeg', 'image/gif', 'image/webp')),
+  data           bytea not null check (octet_length(data) between 1 and 2097152),
+  created_at     timestamptz not null default now(),
+  unique (document_id, name, version_number),
+  foreign key (document_id, version_number) references document_versions (document_id, number) on delete cascade
+);
+-- ảnh hiệu lực của version N: với mỗi name, dòng có version_number <= N lớn nhất
 
 create table threads (
   id           uuid primary key,
@@ -458,6 +475,8 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 | `PATCH /api/documents/:id` | Admin | Đổi tiêu đề |
 | `DELETE /api/documents/:id` | Admin | Xoá |
 | `POST /api/documents/:id/versions` | Admin | Upload version mới |
+| `POST /api/documents/:id/images` | Admin | Upload **một** ảnh (field `file`) cho version mới nhất. Trả `{warnings}` còn lại. 415 nếu không phải PNG, JPEG, GIF, WebP (xét theo nội dung); 413 nếu quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB; 400 nếu tài liệu không dùng ảnh tên này, tên trùng thư mục hoặc quá 50 ảnh |
+| `GET /api/documents/:id/warnings` | Admin | Cảnh báo của version mới nhất, tính theo ảnh đã có |
 | `GET /api/versions/:id/render` | Member | HTML cho iframe |
 | `GET /api/versions/:id/download` | Member | File gốc, luôn là `attachment` |
 | `GET /api/documents/:id/threads` | Member | Mọi thread và comment, hỗ trợ ETag cho polling |
@@ -488,7 +507,7 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 - **Session:** cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Request thay đổi dữ liệu phải kiểm tra header `Origin`.
 - **IDOR:** mọi truy vấn theo ID phải lần ngược về project và kiểm tra membership. `version_id` và người được mention phải thuộc đúng project.
 - **Comment:** hiển thị dạng văn bản, không render HTML. Link tự động chỉ nhận `http` và `https`.
-- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; comment 30/phút mỗi người.
+- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; ảnh 200/giờ mỗi người; comment 30/phút mỗi người.
 - **Email:** escape mọi dữ liệu do người dùng nhập, gồm tên project và tên hiển thị.
 - **Rủi ro chấp nhận:** ảnh, font và CSS ngoài khiến máy chủ bên thứ ba thấy IP người đọc. Đặt `Referrer-Policy: no-referrer` trên iframe để không lộ URL tài liệu.
 
@@ -503,7 +522,7 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Trình duyệt | Hai phiên bản mới nhất của Chrome, Edge, Firefox, Safari, gồm cả mobile |
 | Accessibility | WCAG 2.2 AA cho giao diện Marko. Mọi thread dùng được bằng bàn phím qua panel. Không phân biệt trạng thái chỉ bằng màu |
 | Ngôn ngữ | Giao diện tiếng Việt. Tài liệu ngôn ngữ nào cũng được |
-| Sao lưu | Database sao lưu hằng ngày, giữ 7 ngày, có thử khôi phục trước khi ra mắt |
+| Sao lưu | Database sao lưu hằng ngày bằng `scripts/backup.sh` (giữ 7 bản mới nhất), thử khôi phục bằng `scripts/restore-check.sh`. Xem README |
 | Theo dõi | Ghi log lỗi server và lỗi gửi email. Không ghi nội dung tài liệu hay comment |
 
 **Gửi email lỗi** không được làm hỏng thao tác chính: comment vẫn được lưu, thông báo trong app vẫn còn và lỗi được ghi log (không kèm nội dung). Email thông báo gửi lại tối đa 5 lần với thời gian chờ tăng dần. Với lời mời, admin thấy trạng thái lỗi và gửi lại được.
@@ -523,6 +542,8 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Rời project hoặc comment bị xoá | Thông báo tương ứng biến mất khỏi hộp thông báo, số chưa đọc và email. Được mời lại thì thông báo cũ hiện lại |
 | Hai admin cùng xoá tài khoản | Một người xoá được; người kia nhận lỗi nếu trở thành admin duy nhất của project còn thành viên khác, hoặc nhận yêu cầu xem lại danh sách project bị xoá theo |
 | Tắt server | Hàng chờ email thông báo được gửi hết trước khi thoát |
+| Hai ảnh cùng tên file ở khác thư mục (`a/x.png`, `b/x.png`) | Không nhúng ảnh nào, cảnh báo `DUPLICATE_IMAGES`; đổi tên một ảnh rồi upload lại tài liệu |
+| Thay ảnh sau khi đã có version mới hơn | Ảnh gắn vào version mới nhất; version cũ giữ ảnh của nó. Thay ảnh ở version cũ không hỗ trợ |
 | File không có nội dung hiển thị (Markdown rỗng sau sanitize, HTML không có chữ, ảnh hay script) | Từ chối upload và giải thích lý do |
 | HTML dựng nội dung bằng JavaScript | Hiển thị bình thường. Comment được tìm lại vị trí sau khi DOM thay đổi |
 | Đoạn được comment nằm trong tab đang ẩn | Thread vẫn có vị trí. Bấm vào thì báo đoạn này đang bị ẩn |
@@ -576,5 +597,5 @@ Bước 1 làm trước vì rủi ro kỹ thuật cao nhất nằm ở đó. N�
 | D2 | Admin upload version mới và giữ comment cũ? | Có | Nếu bỏ, phần anchor đơn giản hơn nhiều nhưng mỗi lần sửa là mất góp ý |
 | D3 | Có nhiều admin trong một project không? | Có, các admin ngang quyền, kể cả với người tạo | Thêm vai trò Owner không thể bị admin khác xoá |
 | D4 | Member có được upload không? | Không | Nới quyền ở DOC-1 và DOC-5 |
-| D5 | Ảnh đường dẫn tương đối có cần ngay không? | Không, chỉ nhận ảnh `https` và `data:` | Đưa DOC-9 lên P0 và thêm object storage |
+| D5 | Ảnh đường dẫn tương đối có cần ngay không? | Có, lưu trong Postgres và nhúng `data:` (DOC-9), không thêm object storage | Chuyển sang object storage nếu database và file sao lưu phình nhanh |
 | D6 | Cập nhật comment sau khoảng 10 giây có đủ không? | Đủ | Dùng WebSocket hoặc SSE, thêm hạ tầng |

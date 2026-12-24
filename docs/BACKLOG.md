@@ -58,7 +58,7 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Nghiệm thu:** trang danh sách project hiện lời mời còn hạn gửi tới đúng email của tài khoản, kèm nút "Tham gia". Người khác không thấy và không nhận được (404).
 
 ### B09. Sửa nhẹ đoạn văn là comment mất vị trí (SPEC 6.4)
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 3.
 - **Hiện tại:** chỉ tìm đúng nguyên văn. Tác giả sửa một chữ theo góp ý là thread thành "Đoạn gốc đã thay đổi".
 - **Vì sao cần:** sửa theo góp ý rồi upload lại là vòng lặp chính của sản phẩm.
 - **Nghiệm thu:** sửa vài chữ trong đoạn thì thread vẫn đúng đoạn đó. Đoạn bị xoá hẳn, hoặc có hai chỗ giống nhau như nhau, thì vẫn là orphan. Tìm 500 thread trong tài liệu 2 MB không làm treo trang.
@@ -75,12 +75,12 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Nghiệm thu:** upload version mới thì những người từng comment trong tài liệu nhận thông báo trong app và email (nếu bật), trừ người upload.
 
 ### B12. Tài liệu Markdown có ảnh cục bộ thì mất ảnh (SPEC DOC-9)
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 3.
 - **Vì sao cần:** `![](images/so-do.png)` là cách viết phổ biến nhất. Không có ảnh thì không đọc và không góp ý được phần đó.
 - **Nghiệm thu:** admin chọn ảnh kèm file `.md` hoặc `.html`, hoặc bổ sung ảnh còn thiếu sau. Ảnh PNG, JPEG, GIF, WebP hiện đúng chỗ. Version mới dùng lại ảnh cũ nếu không upload bản thay. Chỉ thành viên đọc được ảnh. SVG và file giả đuôi bị từ chối. CSP và sandbox của iframe không đổi.
 
 ### B13. Chưa có cách sao lưu production chạy được
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 3.
 - **Hiện tại:** README chỉ ghi "chạy `pg_dump` hằng ngày".
 - **Vì sao cần:** hỏng database là mất toàn bộ tài liệu và góp ý. SPEC mục 10 yêu cầu sao lưu hằng ngày, giữ 7 ngày, có thử khôi phục.
 - **Nghiệm thu:** một lệnh sao lưu từ `DATABASE_URL`, giữ 7 bản, và một lệnh khôi phục thử vào database tạm rồi đối chiếu số dòng. Đã chạy thử với database dev.
