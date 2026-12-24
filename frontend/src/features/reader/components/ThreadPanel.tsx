@@ -83,8 +83,8 @@ export function ThreadPanel(p: Props) {
                   </CardHeader>
                   <CardContent className="flex flex-col gap-2 px-3">
                     {p.newDraft.anchor && (
-                      <Item asChild variant="muted" size="sm" className="gap-0 rounded-sm border-l-2 border-l-primary p-2">
-                        <blockquote><ItemContent><ItemDescription className="line-clamp-3 break-words">{p.newDraft.anchor.exact}</ItemDescription></ItemContent></blockquote>
+                      <Item asChild variant="muted" size="sm" className="gap-0 rounded-md bg-marker/30 px-2 py-1.5">
+                        <blockquote><ItemContent><ItemDescription className="line-clamp-3 break-words text-foreground">{p.newDraft.anchor.exact}</ItemDescription></ItemContent></blockquote>
                       </Item>
                     )}
                     {p.newNotice && <p role="status" className="text-xs text-muted-foreground">{p.newNotice}</p>}

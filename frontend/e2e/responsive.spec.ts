@@ -151,3 +151,59 @@ test.describe("điện thoại 375px, cảm ứng", () => {
     }
   })
 })
+
+test.describe("bố cục đọc 1440px, cột đổi cỡ được", () => {
+  test("kéo và bàn phím đổi độ rộng cột thread, không tải lại iframe", async ({ browser }) => {
+    const { ctx, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, who: "a" })
+    try {
+      await page.goto(`/p/${projectId}/d/${mdId}`)
+      await waitReaderReady(page, QUOTE)
+      await expect(page.locator("#toc")).toBeVisible()
+
+      const threads = page.locator("#threads")
+      const sep = page.getByRole("separator", { name: "Đổi độ rộng khung thread" })
+      const width = async () => (await threads.boundingBox())!.width
+      // Đếm mọi lần iframe điều hướng lại từ lúc này: kéo cột không được làm tải lại tài liệu.
+      let frameNavs = 0
+      page.on("framenavigated", (f) => { if (f !== page.mainFrame()) frameNavs++ })
+
+      // Kéo bằng chuột thật; con trỏ đi qua iframe nên bắt được lỗi iframe nuốt sự kiện.
+      const drag = async (dx: number) => {
+        const box = (await sep.boundingBox())!
+        const x = box.x + box.width / 2
+        const y = box.y + box.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + dx, y, { steps: 20 })
+        await page.mouse.up()
+      }
+
+      const w0 = await width()
+      expect(Math.abs(w0 - 352), `threads ban đầu ${w0}px`).toBeLessThanOrEqual(3)
+      const tocW = (await page.locator("#toc").boundingBox())!.width
+      expect(Math.abs(tocW - 256), `toc ban đầu ${tocW}px`).toBeLessThanOrEqual(3)
+
+      await drag(-120)
+      const w1 = await width()
+      expect(Math.abs(w1 - w0 - 120), `kéo trái 120px: ${w0}px -> ${w1}px`).toBeLessThanOrEqual(5)
+
+      await drag(60)
+      const w2 = await width()
+      expect(Math.abs(w1 - w2 - 60), `kéo phải 60px: ${w1}px -> ${w2}px`).toBeLessThanOrEqual(5)
+
+      await sep.focus()
+      await page.keyboard.press("ArrowRight")
+      const w3 = await width()
+      expect(Math.abs(w3 - w2), `phím mũi tên: ${w2}px -> ${w3}px`).toBeGreaterThan(1)
+
+      await drag(-700)
+      const w4 = await width()
+      expect(w4, `kéo quá giới hạn: ${w4}px`).toBeLessThanOrEqual(562)
+      await expectNoHorizontalScroll(page)
+
+      expect(frameNavs, "số lần iframe tải lại khi kéo").toBe(0)
+    } finally {
+      await ctx.close()
+    }
+  })
+})

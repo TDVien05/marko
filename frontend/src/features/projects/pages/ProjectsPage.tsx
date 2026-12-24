@@ -1,8 +1,7 @@
 import { Link } from "react-router-dom"
-import { ChevronRight, FolderKanban, FolderPlus, Plus } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
+import { ChevronRight, FolderPlus, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item"
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item"
 import { EmptyState, LoadingState, QueryError } from "@/components/states"
 import { formatRelative } from "@/lib/format"
 import { CreateProjectDialog } from "../components/CreateProjectDialog"
@@ -19,7 +18,7 @@ export function ProjectsPage() {
     <>
       <title>Project | Marko</title>
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Project</h1>
+        <h1 className="text-[1.75rem] leading-9 font-medium">Project</h1>
         {q.data && q.data.length > 0 && create}
       </div>
       <div className="mt-6">
@@ -30,20 +29,16 @@ export function ProjectsPage() {
               <CreateProjectDialog><Button><FolderPlus aria-hidden /> Tạo project</Button></CreateProjectDialog>
             } />
           ) : (
-            <ItemGroup className="gap-2">
+            <ItemGroup className="divide-y rounded-xl border bg-card">
               {q.data.map((p) => (
-                <div key={p.id} role="listitem">
-                  <Item asChild variant="outline" className="min-h-11 hover:bg-accent/50">
+                <div key={p.id} role="listitem" className="group/row">
+                  <Item asChild className="rounded-none border-0 px-5 group-first/row:rounded-t-xl group-last/row:rounded-b-xl hover:bg-accent/60">
                     <Link to={`/p/${p.id}`}>
-                      <ItemMedia variant="icon"><FolderKanban aria-hidden /></ItemMedia>
                       <ItemContent>
-                        <ItemTitle className="flex-wrap">
-                          {p.name}
-                          <Badge variant={p.role === "admin" ? "default" : "secondary"}>{p.role === "admin" ? "Admin" : "Member"}</Badge>
-                        </ItemTitle>
+                        <ItemTitle className="text-base">{p.name}</ItemTitle>
                         {p.description && <ItemDescription>{p.description}</ItemDescription>}
-                        <span className="text-xs text-muted-foreground">
-                          {p.documentCount} tài liệu · {p.memberCount} thành viên · Cập nhật {formatRelative(p.updatedAt)}
+                        <span className="text-sm text-muted-foreground tabular-nums">
+                          {p.role === "admin" ? "Admin" : "Member"} · {p.documentCount} tài liệu · {p.memberCount} thành viên · Cập nhật {formatRelative(p.updatedAt)}
                         </span>
                       </ItemContent>
                       <ItemActions><ChevronRight className="size-4 text-muted-foreground" aria-hidden /></ItemActions>

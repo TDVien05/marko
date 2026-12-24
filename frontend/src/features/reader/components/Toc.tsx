@@ -13,8 +13,8 @@ export function Toc({ headings, activeId, onJump, className }: { headings: Headi
               <Button type="button" variant="ghost" onClick={() => onJump(h.id)} aria-current={active ? "location" : undefined}
                 style={{ paddingLeft: `${0.5 + (h.level - 1) * 0.75}rem` }}
                 className={cn(
-                  "h-auto min-h-11 w-full justify-start rounded-sm border-l-2 py-1.5 pr-2 text-left font-normal break-words whitespace-normal text-muted-foreground lg:min-h-9",
-                  active ? "border-primary bg-accent font-medium text-foreground" : "border-transparent",
+                  "h-auto min-h-11 w-full justify-start rounded-md py-1.5 pr-2 text-left font-normal break-words whitespace-normal text-muted-foreground lg:min-h-9",
+                  active && "bg-marker/50 font-medium text-foreground hover:bg-marker/60",
                 )}>
                 {h.text}
               </Button>

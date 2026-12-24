@@ -1,10 +1,9 @@
-import { useState, type FormEvent } from "react"
+import { useState, type FormEvent, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
@@ -21,13 +20,26 @@ export function SettingsPage() {
   const project = useProjectContext()
   const isAdmin = project.role === "admin"
   return (
-    <div className="flex max-w-xl flex-col gap-6">
+    <div className="divide-y [&>*:first-of-type]:pt-0">
       <title>{`Cài đặt | ${project.name} | Marko`}</title>
       {isAdmin && <GeneralForm key={project.updatedAt} project={project} />}
       <NotificationSwitch project={project} />
       <LeaveSection project={project} />
       {isAdmin && <DeleteSection project={project} />}
     </div>
+  )
+}
+
+/** Một mục cài đặt: tên và giải thích bên trái, phần thao tác bên phải. */
+function Row({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="grid gap-4 py-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] md:gap-12">
+      <div>
+        <h2 id={id} className="text-lg font-medium">{title}</h2>
+        {description && <p className="mt-1 max-w-[44ch] text-sm leading-6 text-muted-foreground">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
   )
 }
 
@@ -41,12 +53,8 @@ function GeneralForm({ project }: { project: Project }) {
     update.mutate({ name: name.trim(), description }, { onSuccess: () => toast.success("Đã lưu thay đổi") })
   }
   return (
-    <form onSubmit={submit} noValidate aria-labelledby="general-h">
-      <Card>
-        <CardHeader>
-          <CardTitle id="general-h" role="heading" aria-level={2} className="text-lg">Thông tin project</CardTitle>
-        </CardHeader>
-        <CardContent>
+    <Row id="general-h" title="Thông tin project" description="Mọi thành viên đều thấy tên và mô tả này.">
+      <form onSubmit={submit} noValidate aria-labelledby="general-h">
           <FieldGroup className="gap-4">
             <Field>
               <FieldLabel htmlFor="s-name">Tên project</FieldLabel>
@@ -58,24 +66,17 @@ function GeneralForm({ project }: { project: Project }) {
               <FieldDescription>Tối đa 500 ký tự.</FieldDescription>
             </Field>
             {update.isError && <FieldError>{errorMessage(update.error)}</FieldError>}
+            <Button type="submit" className="w-fit" disabled={!dirty || !name.trim() || update.isPending}>{update.isPending && <Spinner />} Lưu thay đổi</Button>
           </FieldGroup>
-        </CardContent>
-        <CardFooter>
-          <Button type="submit" disabled={!dirty || !name.trim() || update.isPending}>{update.isPending && <Spinner />} Lưu thay đổi</Button>
-        </CardFooter>
-      </Card>
-    </form>
+      </form>
+    </Row>
   )
 }
 
 function NotificationSwitch({ project }: { project: Project }) {
   const set = useSetNotifications(project.id)
   return (
-    <Card aria-labelledby="noti-h" role="region">
-      <CardHeader>
-        <CardTitle id="noti-h" role="heading" aria-level={2} className="text-lg">Thông báo</CardTitle>
-      </CardHeader>
-      <CardContent>
+    <Row id="noti-h" title="Thông báo" description="Chỉ áp dụng cho bạn, trong project này.">
         <Field orientation="horizontal">
           <FieldContent>
             <FieldLabel htmlFor="email-switch">Gửi email về comment trong project này</FieldLabel>
@@ -87,8 +88,7 @@ function NotificationSwitch({ project }: { project: Project }) {
               onError: (e) => toast.error(errorMessage(e)),
             })} />
         </Field>
-      </CardContent>
-    </Card>
+    </Row>
   )
 }
 
@@ -99,14 +99,8 @@ function LeaveSection({ project }: { project: Project }) {
   const [open, setOpen] = useState(false)
   const lastAdmin = remove.error instanceof ApiError && remove.error.code === "LAST_ADMIN"
   return (
-    <Card aria-labelledby="leave-h" role="region">
-      <CardHeader>
-        <CardTitle id="leave-h" role="heading" aria-level={2} className="text-lg">Rời project</CardTitle>
-        <CardDescription>Bạn sẽ mất quyền truy cập. Comment của bạn vẫn được giữ lại.</CardDescription>
-      </CardHeader>
-      <CardFooter>
-        <Button variant="outline" onClick={() => { remove.reset(); setOpen(true) }}>Rời project</Button>
-      </CardFooter>
+    <Row id="leave-h" title="Rời project" description="Bạn sẽ mất quyền truy cập. Comment của bạn vẫn được giữ lại.">
+      <Button variant="outline" onClick={() => { remove.reset(); setOpen(true) }}>Rời project</Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -128,7 +122,7 @@ function LeaveSection({ project }: { project: Project }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </Row>
   )
 }
 
@@ -138,14 +132,8 @@ function DeleteSection({ project }: { project: Project }) {
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState("")
   return (
-    <Card aria-labelledby="delete-h" role="region" className="border-destructive/50">
-      <CardHeader>
-        <CardTitle id="delete-h" role="heading" aria-level={2} className="text-lg text-destructive">Xoá project</CardTitle>
-        <CardDescription>Xoá vĩnh viễn project cùng mọi tài liệu, version và comment. Không khôi phục được.</CardDescription>
-      </CardHeader>
-      <CardFooter>
-        <Button variant="destructive" onClick={() => { del.reset(); setConfirm(""); setOpen(true) }}>Xoá project</Button>
-      </CardFooter>
+    <Row id="delete-h" title="Xoá project" description="Xoá vĩnh viễn project cùng mọi tài liệu, version và comment. Không khôi phục được.">
+      <Button variant="destructive" onClick={() => { del.reset(); setConfirm(""); setOpen(true) }}>Xoá project</Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -167,6 +155,6 @@ function DeleteSection({ project }: { project: Project }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </Row>
   )
 }

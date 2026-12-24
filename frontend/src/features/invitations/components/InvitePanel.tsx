@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
-import { EmptyState, LoadingState, QueryError } from "@/components/states"
+import { LoadingState, QueryError } from "@/components/states"
 import { errorMessage } from "@/lib/api"
 import { formatDateTime } from "@/lib/format"
 import type { InviteResult, Role } from "@/lib/types"
@@ -50,9 +50,9 @@ export function InvitePanel({ projectId }: { projectId: string }) {
   }
 
   return (
-    <Card aria-labelledby="invite-h" role="region">
+    <Card aria-labelledby="invite-h" role="region" className="shadow-none">
       <CardHeader className="px-4 sm:px-6">
-        <CardTitle id="invite-h" role="heading" aria-level={2} className="text-lg">Mời thành viên</CardTitle>
+        <CardTitle id="invite-h" role="heading" aria-level={2} className="text-lg font-medium">Mời thành viên</CardTitle>
         <CardDescription>Người nhận lời mời phải đăng nhập bằng đúng email được mời.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6 px-4 sm:px-6">
@@ -96,11 +96,11 @@ export function InvitePanel({ projectId }: { projectId: string }) {
         )}
       </div>
 
-      <div className="space-y-3">
-        <h3 className="text-base font-semibold">Lời mời đang chờ</h3>
+      <div className="space-y-2 border-t pt-6">
+        <h3 className="font-medium">Lời mời đang chờ</h3>
         {list.isPending ? <LoadingState label="Đang tải lời mời…" />
           : list.isError ? <QueryError error={list.error} onRetry={() => list.refetch()} />
-          : list.data.length === 0 ? <EmptyState title="Chưa có lời mời nào đang chờ" description="Lời mời đã gửi sẽ hiện ở đây cho tới khi được nhận." />
+          : list.data.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có lời mời nào. Lời mời đã gửi sẽ hiện ở đây cho tới khi được nhận.</p>
           : (
             <Table>
               <TableHeader>

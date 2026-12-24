@@ -38,15 +38,15 @@ export function MembersPage() {
   return (
     <div className="space-y-10">
       <title>{`Thành viên | ${project.name} | Marko`}</title>
-      <section aria-labelledby="members-h" className="space-y-3">
-        <h2 id="members-h" className="text-lg font-semibold">Thành viên ({q.data?.length ?? project.memberCount})</h2>
+      <section aria-labelledby="members-h" className="space-y-2">
+        <h2 id="members-h" className="text-lg font-medium">Thành viên ({q.data?.length ?? project.memberCount})</h2>
         {q.isPending ? <LoadingState label="Đang tải thành viên…" />
           : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} />
           : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Thành viên</TableHead>
+                  <TableHead>Tên</TableHead>
                   <TableHead>Vai trò</TableHead>
                   <TableHead className="hidden sm:table-cell">Tham gia</TableHead>
                   {isAdmin && <TableHead className="w-12"><span className="sr-only">Hành động</span></TableHead>}
@@ -55,12 +55,12 @@ export function MembersPage() {
               <TableBody>
                 {q.data.map((m) => (
                   <TableRow key={m.id}>
-                    <TableCell className="whitespace-normal">
+                    <TableCell className="w-full py-3 whitespace-normal sm:w-auto">
                       <Item size="sm" className="gap-3 border-0 p-0">
-                        <ItemMedia><PersonAvatar name={m.name} url={m.avatarUrl} className="shrink-0" /></ItemMedia>
+                        <ItemMedia className="hidden sm:flex"><PersonAvatar name={m.name} url={m.avatarUrl} className="shrink-0" /></ItemMedia>
                         <ItemContent className="min-w-0 gap-0">
-                          <ItemTitle className="font-medium break-words">{m.name}{m.id === me?.id && <span className="text-muted-foreground">(bạn)</span>}</ItemTitle>
-                          <ItemDescription className="line-clamp-none text-xs break-all">{m.email}</ItemDescription>
+                          <ItemTitle className="flex-wrap font-medium break-words">{m.name}{m.id === me?.id && <span className="font-normal text-muted-foreground">(bạn)</span>}</ItemTitle>
+                          <ItemDescription className="line-clamp-none text-xs wrap-anywhere sm:text-sm">{m.email.split("@")[0]}<wbr />@{m.email.split("@")[1]}</ItemDescription>
                         </ItemContent>
                       </Item>
                     </TableCell>
@@ -73,7 +73,7 @@ export function MembersPage() {
                             <SelectItem value="member">Member</SelectItem>
                           </SelectContent>
                         </Select>
-                      ) : <Badge variant={m.role === "admin" ? "default" : "secondary"}>{roleLabel(m.role)}</Badge>}
+                      ) : <Badge variant="outline">{roleLabel(m.role)}</Badge>}
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-muted-foreground">{formatDateTime(m.joinedAt)}</TableCell>
                     {isAdmin && (

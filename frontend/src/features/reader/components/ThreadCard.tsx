@@ -40,8 +40,8 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
   return (
     <article id={`thread-${thread.id}`} aria-label={`Thread của ${comments.find((c) => c.author)?.author?.name ?? "người dùng"}`}
       onClick={() => onSelect(thread.id)} aria-current={selected || undefined}>
-      {/* Thread đang chọn: viền trái dày và vòng ngoài, không chỉ đổi màu. */}
-      <Card className={cn("gap-3 py-3 shadow-none", selected && "border-l-4 border-primary shadow-md ring-2 ring-primary/40")}>
+      {/* Thread đang chọn: vạch bút dạ dày bên trái và viền mực, không chỉ đổi màu nền. */}
+      <Card className={cn("gap-3 py-3 shadow-none", selected && "border-l-8 border-primary border-l-marker")}>
         <CardHeader className="gap-2 px-3">
             {thread.anchor ? (
               <>
@@ -57,7 +57,7 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
                 )}
                 <Button type="button" variant="secondary" onClick={(e) => { e.stopPropagation(); onSelect(thread.id) }}
                   aria-label={`Đến đoạn được comment: ${thread.anchor.exact.slice(0, 80)}`}
-                  className="h-auto min-h-11 w-full justify-start rounded-sm border-l-2 border-l-amber-500 p-2 text-left font-normal whitespace-normal text-muted-foreground lg:min-h-0">
+                  className="h-auto min-h-11 w-full justify-start rounded-md bg-marker/30 px-2 py-1.5 text-left font-normal whitespace-normal hover:bg-marker/45 lg:min-h-0">
                   <span className="line-clamp-3 min-w-0 break-words">{thread.anchor.exact}</span>
                 </Button>
               </>

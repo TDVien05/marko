@@ -63,15 +63,15 @@ export function UploadZone({ projectId, compact }: { projectId: string; compact:
         onDragOver={(e) => { e.preventDefault(); setOver(true) }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
-        className={cn("flex-none border-2 transition-colors", compact ? "gap-3 p-4 md:p-4" : "py-10", over && "border-primary bg-accent")}
+        className={cn("flex-none rounded-xl border border-input/70 transition-colors", compact ? "gap-4 p-4 sm:flex-row sm:justify-between md:px-5 md:py-4" : "py-12", over && "border-primary bg-marker/25")}
       >
-        <EmptyHeader>
-          <EmptyMedia variant="icon"><FileUp aria-hidden /></EmptyMedia>
-          <EmptyTitle className="text-sm font-normal tracking-normal">Kéo thả file vào đây, hoặc</EmptyTitle>
+        <EmptyHeader className={cn("gap-1", compact && "sm:max-w-none sm:items-start sm:text-left")}>
+          {!compact && <EmptyMedia variant="icon"><FileUp aria-hidden /></EmptyMedia>}
+          <EmptyTitle className="text-base tracking-normal">Kéo thả file vào đây</EmptyTitle>
+          <EmptyDescription>Markdown hoặc HTML, tối đa {MAX_FILES} file mỗi lần, mỗi file 2 MB</EmptyDescription>
         </EmptyHeader>
-        <EmptyContent>
+        <EmptyContent className={cn(compact && "sm:w-auto")}>
           <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={busy} onClick={() => input.current?.click()}>Chọn file</Button>
-          <EmptyDescription className="text-xs">.md, .markdown, .html, .htm. Tối đa {MAX_FILES} file mỗi lần, mỗi file 2 MB.</EmptyDescription>
         </EmptyContent>
         <Input ref={input} type="file" multiple accept={ACCEPT} className="hidden" tabIndex={-1} aria-label="Chọn file tài liệu"
           onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; if (f.length) void start(f) }} />

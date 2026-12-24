@@ -6,13 +6,13 @@ import { LegalLinks } from "@/features/legal/components/LegalLinks"
 
 export function AuthLayout({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <div className="brand-mesh flex min-h-dvh flex-col items-center px-4 py-10">
-      <Logo light />
-      <main id="main" className="mt-10 w-full max-w-sm">
-        <Card className="shadow-xl">
+    <div className="flex min-h-dvh flex-col items-center px-4 py-12 sm:pt-[14vh]">
+      <Logo />
+      <main id="main" className="mt-6 w-full max-w-sm">
+        <Card className="shadow-none">
           <CardHeader>
             {/* CardTitle là div: giữ role heading để trang vẫn có h1 cho trình đọc màn hình. */}
-            <CardTitle role="heading" aria-level={1} className="font-heading text-2xl leading-tight font-bold tracking-tight">{title}</CardTitle>
+            <CardTitle role="heading" aria-level={1} className="text-2xl leading-8 font-medium">{title}</CardTitle>
             {description && <CardDescription>{description}</CardDescription>}
           </CardHeader>
           <CardContent>

@@ -10,7 +10,7 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTri
 import { useMe } from "@/features/auth/api"
 import { CONTACT_EMAIL, LegalLinks } from "./LegalLinks"
 
-export const WRAP = "mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-12"
+export const WRAP = "mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-8"
 
 const SECTION_LINKS = [
   { to: "/#tinh-nang", label: "Tính năng" },
@@ -18,10 +18,10 @@ const SECTION_LINKS = [
   { to: "/#du-lieu-google", label: "Dữ liệu Google" },
 ]
 
-const FOOTER_LINK = "h-auto min-h-11 justify-start px-0 font-normal text-[#C9DCF0] hover:text-white focus-visible:ring-white/80"
-const NAV_LINK = "h-11 flex-row items-center rounded-full px-4 font-medium text-white hover:bg-white/10 hover:text-white focus:bg-white/10 focus:text-white focus-visible:ring-white/80"
+const FOOTER_LINK = "h-auto min-h-11 justify-start px-0 font-normal text-muted-foreground hover:text-foreground"
+const NAV_LINK = "h-11 flex-row items-center px-3 text-muted-foreground"
 
-/** Khung cho các trang xem được khi chưa đăng nhập. Phần đầu trang (hero hoặc dải gradient) nằm dưới header trong suốt. */
+/** Khung cho các trang xem được khi chưa đăng nhập. */
 export function PublicLayout({ children }: { children: ReactNode }) {
   const me = useMe()
   const { pathname, hash, key } = useLocation()
@@ -41,9 +41,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       <SkipLink><Link to={`${pathname}#main`}>Bỏ qua tới nội dung chính</Link></SkipLink>
-      <header className="absolute inset-x-0 top-0 z-20">
-        <div className={`${WRAP} flex h-20 items-center gap-4 lg:gap-6`}>
-          <Logo light />
+      <header>
+        <div className={`${WRAP} flex h-18 items-center gap-4 lg:gap-6`}>
+          <Logo />
           {showSections && (
             <NavigationMenu viewport={false} aria-label="Trang chủ" className="hidden lg:flex">
               <NavigationMenuList>
@@ -56,13 +56,13 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             </NavigationMenu>
           )}
           <div className="ml-auto flex items-center gap-2">
-            <Button asChild className="h-11 rounded-full border border-white/40 bg-white/15 px-6 font-semibold text-white hover:bg-white/25 focus-visible:ring-white/80 lg:rounded-lg lg:border-transparent lg:bg-brand-navy lg:hover:bg-brand-navy/90">
+            <Button asChild variant="outline" className="h-11 px-5">
               {account}
             </Button>
             {showSections && (
               <Sheet open={open} onOpenChange={setOpen}>
                 <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-11 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white/80 lg:hidden" aria-label="Mở menu">
+                  <Button variant="ghost" size="icon" className="size-11 lg:hidden" aria-label="Mở menu">
                     <Menu aria-hidden />
                   </Button>
                 </SheetTrigger>
@@ -80,7 +80,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
                   }}
                 >
                   <div className="flex items-center justify-between">
-                    <SheetTitle className="font-heading text-lg">Menu</SheetTitle>
+                    <SheetTitle className="px-3 text-lg font-medium">Menu</SheetTitle>
                     <SheetClose asChild>
                       <Button variant="ghost" size="icon" className="size-11" aria-label="Đóng menu"><X aria-hidden /></Button>
                     </SheetClose>
@@ -103,8 +103,8 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="w-full flex-1 outline-none">{children}</main>
-      <footer className="bg-brand-ink text-[#C9DCF0]">
+      <main id="main" tabIndex={-1} className="w-full flex-1 scroll-mt-18 outline-none">{children}</main>
+      <footer className="border-t">
         <div className={`${WRAP} pt-12 pb-6`}>
           <div className="grid gap-8 sm:grid-cols-3">
             {showSections && (
@@ -119,10 +119,10 @@ export function PublicLayout({ children }: { children: ReactNode }) {
               <li><Button asChild variant="link" className={FOOTER_LINK}><a href={`mailto:${CONTACT_EMAIL}`}>Gửi email cho Marko</a></Button></li>
             </FooterCol>
           </div>
-          <Separator className="mt-8 bg-white/15" />
+          <Separator className="mt-8" />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-            <LegalLinks light />
-            <Button asChild variant="outline" className="h-11 rounded-full border-white/40 bg-transparent px-5 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white/80">
+            <LegalLinks />
+            <Button asChild variant="ghost" className="h-11 px-3 font-normal text-muted-foreground">
               <Link to={`${pathname}#main`}><ArrowUp aria-hidden />Về đầu trang</Link>
             </Button>
           </div>
@@ -136,7 +136,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
 function FooterCol({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <h2 className="font-heading text-sm font-semibold text-white">{title}</h2>
+      <h2 className="text-sm font-medium">{title}</h2>
       <ul className="mt-2 text-sm">{children}</ul>
     </div>
   )

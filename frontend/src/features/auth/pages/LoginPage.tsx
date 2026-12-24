@@ -46,7 +46,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Đăng nhập" description="Đọc và góp ý tài liệu cùng nhóm của bạn.">
+    <AuthLayout title="Đăng nhập" description="Đọc và góp ý tài liệu cùng nhóm của bạn">
       {params.get("error") === "google" && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>Không đăng nhập được bằng Google. Hãy thử lại hoặc dùng email.</AlertDescription>
@@ -65,7 +65,7 @@ export function LoginPage() {
               Tiếp tục với Google
             </a>
           </Button>
-          <FieldSeparator>hoặc</FieldSeparator>
+          <FieldSeparator className="[&_[data-slot=field-separator-content]]:bg-card">hoặc</FieldSeparator>
         </>
       )}
       <form onSubmit={submit} noValidate>

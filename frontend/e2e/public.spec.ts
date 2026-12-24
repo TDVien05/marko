@@ -133,32 +133,49 @@ test.describe("trang chủ 1440px", () => {
   })
 })
 
-test.describe("trang chủ reduce motion", () => {
-  const ringAnimation = (page: Page) =>
-    page.locator('section[aria-labelledby="hero-title"] svg').first().evaluate((el) => ({
-      name: getComputedStyle(el).animationName,
-      running: el.getAnimations().filter((a) => a.playState === "running").length,
-    }))
+test.describe("cảnh 3D ở trang chủ", () => {
+  const scene = (page: Page) => page.locator('[data-art="3d"] canvas')
+  const later = async (page: Page, ms: number) => {
+    await page.waitForTimeout(ms)
+    return page.locator("[data-art]").screenshot()
+  }
 
-  test("vòng tròn hero không chạy animation khi reducedMotion", async ({ browser }) => {
-    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 }, "reduce")
+  test("bút tô một lần rồi đứng yên", async ({ browser }) => {
+    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 })
     try {
       await page.goto("/")
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
-      expect(await ringAnimation(page)).toEqual({ name: "none", running: 0 })
+      await expect(scene(page)).toBeVisible()
+      const start = await later(page, 0)
+      const end = await later(page, 6000)
+      expect(start.equals(end), "cảnh phải đổi trong lúc bút tô").toBe(false)
+      expect(end.equals(await later(page, 700)), "tô xong phải đứng yên").toBe(true)
       expectNoErrors()
     } finally {
       await ctx.close()
     }
   })
 
-  test("đối chứng: không reducedMotion thì vòng tròn hero có animation", async ({ browser }) => {
-    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 })
+  test("reducedMotion: hiện ngay kết quả, không chuyển động", async ({ browser }) => {
+    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 }, "reduce")
     try {
       await page.goto("/")
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
-      await expect.poll(() => ringAnimation(page).then((r) => r.name)).not.toBe("none")
+      await expect(scene(page)).toBeVisible()
+      const start = await later(page, 500)
+      expect(start.equals(await later(page, 1500))).toBe(true)
       expectNoErrors()
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test("không có WebGL thì hiện ảnh tĩnh, trang vẫn dùng được", async ({ browser }) => {
+    const { ctx, page } = await openPublic(browser, { width: 1440, height: 900 })
+    try {
+      await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null })
+      await page.goto("/")
+      await expect(page.locator('[data-art="image"] img')).toBeVisible()
+      await expect(page.locator("[data-art] canvas")).toHaveCount(0)
+      await expect(page.getByRole("link", { name: "Bắt đầu với Marko" }).first()).toBeVisible()
     } finally {
       await ctx.close()
     }

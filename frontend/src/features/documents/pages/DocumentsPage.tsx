@@ -1,13 +1,12 @@
 import { Link } from "react-router-dom"
-import { FileText, MessageSquare } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
-import { Item, ItemContent, ItemMedia } from "@/components/ui/item"
+import { MessageSquare } from "lucide-react"
 import { Hint } from "@/components/Hint"
 import { TextLink } from "@/components/TextLink"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState, LoadingState, QueryError } from "@/components/states"
 import { useProjectContext } from "@/features/projects/useProjectContext"
 import { formatRelative, formatDateTime } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { useDocuments } from "../api"
 import { DocRowActions } from "../components/DocRowActions"
 import { UploadZone } from "../components/UploadZone"
@@ -18,11 +17,11 @@ export function DocumentsPage() {
   const q = useDocuments(project.id)
   const empty = q.isSuccess && q.data.length === 0
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <title>{`Tài liệu | ${project.name} | Marko`}</title>
       {isAdmin && <UploadZone projectId={project.id} compact={!empty} />}
       <section aria-labelledby="docs-h">
-        <h2 id="docs-h" className="mb-3 text-lg font-semibold">Tài liệu</h2>
+        <h2 id="docs-h" className="mb-2 text-lg font-medium">Tài liệu</h2>
         {q.isPending ? <LoadingState label="Đang tải tài liệu…" />
           : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} />
           : empty ? (
@@ -32,7 +31,7 @@ export function DocumentsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Tài liệu</TableHead>
+                  <TableHead>Tên</TableHead>
                   <TableHead className="w-24">Thread mở</TableHead>
                   <TableHead className="hidden md:table-cell">Cập nhật</TableHead>
                   {isAdmin && <TableHead className="w-12"><span className="sr-only">Hành động</span></TableHead>}
@@ -41,22 +40,15 @@ export function DocumentsPage() {
               <TableBody>
                 {q.data.map((d) => (
                   <TableRow key={d.id}>
-                    <TableCell className="whitespace-normal">
-                      <Item size="sm" className="items-start gap-2 border-0 p-0">
-                        <ItemMedia className="mt-1"><FileText className="size-4 text-muted-foreground" aria-hidden /></ItemMedia>
-                        <ItemContent className="min-w-0 gap-0">
-                          <TextLink className="font-medium break-words no-underline hover:underline focus-visible:underline"><Link to={`/p/${project.id}/d/${d.id}`}>{d.title}</Link></TextLink>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                            <Badge variant="outline">{d.format === "markdown" ? "Markdown" : "HTML"}</Badge>
-                            <span>Version {d.latestVersion}</span>
-                            <span className="md:hidden">· {formatRelative(d.updatedAt)}</span>
-                          </div>
-                        </ItemContent>
-                      </Item>
+                    <TableCell className="w-full py-3 whitespace-normal md:w-auto">
+                      <TextLink className="font-medium break-words no-underline hover:underline focus-visible:underline"><Link to={`/p/${project.id}/d/${d.id}`}>{d.title}</Link></TextLink>
+                      <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+                        {d.format === "markdown" ? "Markdown" : "HTML"} · Version {d.latestVersion}<span className="md:hidden"> · {formatRelative(d.updatedAt)}</span>
+                      </p>
                     </TableCell>
                     <TableCell>
-                      <Hint text="Số thread đang mở"><span className="inline-flex items-center gap-1">
-                        <MessageSquare className="size-4 text-muted-foreground" aria-hidden />{d.openThreadCount}
+                      <Hint text="Số thread đang mở"><span className="inline-flex items-center gap-2 tabular-nums">
+                        <MessageSquare className="size-4 text-muted-foreground" aria-hidden /><span className={cn(d.openThreadCount > 0 && "marker font-medium")}>{d.openThreadCount}</span>
                         <span className="sr-only"> thread đang mở</span>
                       </span></Hint>
                     </TableCell>

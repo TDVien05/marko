@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { ArrowLeft, Download, ListTree, MessageSquare, MessageSquarePlus, RefreshCw, X } from "lucide-react"
+import { ArrowLeft, Download, MessageSquarePlus, RefreshCw, X } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -255,7 +256,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
           <Button asChild variant="ghost" size="icon" className="size-11 shrink-0 sm:size-9"><Link to={`/p/${project.id}`} aria-label={`Về project ${project.name}`}><ArrowLeft aria-hidden /></Link></Button>
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs text-muted-foreground">{project.name}</p>
-            <h1 className="truncate text-sm font-semibold sm:text-base">{doc.title}</h1>
+            <h1 className="truncate text-sm font-medium sm:text-base">{doc.title}</h1>
           </div>
           <ButtonGroup className="hidden lg:flex">{versionSelect}{download}</ButtonGroup>
           <UserMenu />
@@ -265,7 +266,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
           <div className="flex flex-wrap items-center gap-2 px-2 py-1.5">
             {showToc && (
               <Popover open={tocOpen} onOpenChange={setTocOpen}>
-                <PopoverTrigger asChild><Button variant="outline" className="h-10"><ListTree aria-hidden /> Mục lục</Button></PopoverTrigger>
+                <PopoverTrigger asChild><Button variant="outline" className="h-10">Mục lục</Button></PopoverTrigger>
                 <PopoverContent align="start" className="w-[min(92vw,22rem)] p-0">
                   <ScrollArea className="[&_[data-slot=scroll-area-viewport]]:max-h-[70dvh] [&_[data-slot=scroll-area-viewport]>div]:block!">
                     <Toc className="p-2" headings={bridge.headings} activeId={bridge.activeHeading} onJump={(id) => { bridge.scrollToHeading(id); setTocOpen(false) }} />
@@ -275,94 +276,105 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
             )}
             <ButtonGroup>{versionSelect}{download}</ButtonGroup>
             <Button variant="outline" className="ml-auto h-10" onClick={() => setSheetOpen(true)}>
-              <MessageSquare aria-hidden /> Thread ({openCount})
+              Thread ({openCount})
             </Button>
           </div>
         )}
       </header>
 
-      <div className={`grid min-h-0 flex-1 grid-cols-1 ${isDesktop ? (showToc ? "grid-cols-[16rem_minmax(0,1fr)_22rem]" : "grid-cols-[minmax(0,1fr)_22rem]") : ""}`}>
+      {/* Đổi cỡ cột làm iframe dịch chỗ: vẽ lại để nút Comment nổi bám đúng vùng chọn. */}
+      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" onLayoutChange={() => setTick((t) => t + 1)}>
         {isDesktop && showToc && (
-          <aside className="flex min-h-0 flex-col border-r">
-            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
-              <div className="p-3">
-                <h2 className="mb-2 px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Mục lục</h2>
-                <Toc headings={bridge.headings} activeId={bridge.activeHeading} onJump={bridge.scrollToHeading} />
-              </div>
-            </ScrollArea>
-          </aside>
+          <ResizablePanel id="toc" defaultSize={256} minSize={180} maxSize={400} groupResizeBehavior="preserve-pixel-size">
+            <aside className="flex h-full min-h-0 flex-col">
+              <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
+                <div className="p-3">
+                  <h2 className="mb-2 px-2 text-sm font-medium text-muted-foreground">Mục lục</h2>
+                  <Toc headings={bridge.headings} activeId={bridge.activeHeading} onJump={bridge.scrollToHeading} />
+                </div>
+              </ScrollArea>
+            </aside>
+          </ResizablePanel>
         )}
+        {isDesktop && showToc && <ResizableHandle withHandle aria-label="Đổi độ rộng mục lục" />}
 
-        <section aria-label="Tài liệu" className="flex min-h-0 min-w-0 flex-col">
-          <div className="space-y-2 empty:hidden" aria-live="polite">
-            {pin.readOnly && (
-              <Alert className="rounded-none border-x-0 border-t-0">
-                <AlertTitle className="line-clamp-none">Bạn đang xem version {pin.number}, không phải bản mới nhất.</AlertTitle>
-                <AlertDescription>Chỉ đọc, không thêm comment được.</AlertDescription>
-                <div className="col-start-2 mt-1"><Button variant="link" className="h-auto min-h-11 p-0 lg:min-h-0" onClick={() => onVersionChange(null)}>Xem version mới nhất</Button></div>
-              </Alert>
+        <ResizablePanel id="doc" minSize={320}>
+          <section aria-label="Tài liệu" className="flex h-full min-h-0 min-w-0 flex-col">
+            <div className="space-y-2 empty:hidden" aria-live="polite">
+              {pin.readOnly && (
+                <Alert className="rounded-none border-x-0 border-t-0">
+                  <AlertTitle className="line-clamp-none">Bạn đang xem version {pin.number}, không phải bản mới nhất.</AlertTitle>
+                  <AlertDescription>Chỉ đọc, không thêm comment được.</AlertDescription>
+                  <div className="col-start-2 mt-1"><Button variant="link" className="h-auto min-h-11 p-0 lg:min-h-0" onClick={() => onVersionChange(null)}>Xem version mới nhất</Button></div>
+                </Alert>
+              )}
+              {hasNewVersion && (
+                <Alert className="rounded-none border-x-0 border-t-0">
+                  <RefreshCw aria-hidden />
+                  <AlertTitle className="line-clamp-none">Có version mới</AlertTitle>
+                  <AlertDescription>Version {latestNumber}. Bạn vẫn đang xem version {pin.number}.</AlertDescription>
+                  <div className="col-start-2 mt-1"><Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => void onReload()}>Tải lại</Button></div>
+                </Alert>
+              )}
+              {missing && (
+                <Alert variant="destructive" role="alert" className="rounded-none border-x-0 border-t-0">
+                  {missing.reason === "gone"
+                    ? <>
+                        <AlertTitle className="line-clamp-none">Không tìm thấy thread này.</AlertTitle>
+                        <AlertDescription>Có thể thread đã bị xoá hoặc link bị sai.</AlertDescription>
+                      </>
+                    : <>
+                        <AlertTitle className="line-clamp-none">Thread này thuộc version {missing.versionNumber}, không hiện ở version {pin.number}.</AlertTitle>
+                        <div className="col-start-2 mt-1"><Button variant="link" className="h-auto min-h-11 p-0 lg:min-h-0" onClick={() => onVersionChange(missing.versionNumber ?? null)}>Mở version {missing.versionNumber}</Button></div>
+                      </>}
+                </Alert>
+              )}
+              {threadsQ.isError && threadsQ.data && (
+                <Alert role="status" className="rounded-none border-x-0 border-t-0">
+                  <AlertTitle className="line-clamp-none">Chưa cập nhật được thread mới.</AlertTitle>
+                  <AlertDescription>Marko sẽ thử lại.</AlertDescription>
+                  <div className="col-start-2 mt-1"><Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => threadsQ.refetch()}>Thử lại</Button></div>
+                </Alert>
+              )}
+            </div>
+            <div className="relative min-h-0 flex-1">
+              <iframe
+                id="doc-frame"
+                key={frameKey}
+                ref={bridge.iframeRef}
+                title={`Nội dung tài liệu: ${doc.title}`}
+                src={`/api/versions/${pin.versionId}/render`}
+                sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+                className="absolute inset-0 size-full border-0 bg-white"
+              />
+              {!bridge.ready && (
+                <div className="absolute inset-0 bg-background p-6" role={frameSlow ? "alert" : "status"}>
+                  {frameSlow ? (
+                    <Empty className="h-full">
+                      <EmptyHeader><EmptyDescription>Tài liệu tải lâu hơn dự kiến hoặc không hiển thị được.</EmptyDescription></EmptyHeader>
+                      <EmptyContent><Button variant="outline" onClick={() => { setFrameSlow(false); setFrameKey((k) => k + 1) }}>Tải lại tài liệu</Button></EmptyContent>
+                    </Empty>
+                  ) : (
+                    <div className="space-y-3"><span className="sr-only">Đang tải tài liệu…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-full" /></div>
+                  )}
+                </div>
+              )}
+            </div>
+            {floating && (
+              <Button className="fixed z-40 h-10 shadow-md" style={{ top: floating.top, left: floating.left }} onClick={() => selection && startComment(selection.anchor)}>
+                <MessageSquarePlus aria-hidden /> Comment
+              </Button>
             )}
-            {hasNewVersion && (
-              <Alert className="rounded-none border-x-0 border-t-0">
-                <RefreshCw aria-hidden />
-                <AlertTitle className="line-clamp-none">Có version mới</AlertTitle>
-                <AlertDescription>Version {latestNumber}. Bạn vẫn đang xem version {pin.number}.</AlertDescription>
-                <div className="col-start-2 mt-1"><Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => void onReload()}>Tải lại</Button></div>
-              </Alert>
-            )}
-            {missing && (
-              <Alert variant="destructive" role="alert" className="rounded-none border-x-0 border-t-0">
-                {missing.reason === "gone"
-                  ? <>
-                      <AlertTitle className="line-clamp-none">Không tìm thấy thread này.</AlertTitle>
-                      <AlertDescription>Có thể thread đã bị xoá hoặc link bị sai.</AlertDescription>
-                    </>
-                  : <>
-                      <AlertTitle className="line-clamp-none">Thread này thuộc version {missing.versionNumber}, không hiện ở version {pin.number}.</AlertTitle>
-                      <div className="col-start-2 mt-1"><Button variant="link" className="h-auto min-h-11 p-0 lg:min-h-0" onClick={() => onVersionChange(missing.versionNumber ?? null)}>Mở version {missing.versionNumber}</Button></div>
-                    </>}
-              </Alert>
-            )}
-            {threadsQ.isError && threadsQ.data && (
-              <Alert role="status" className="rounded-none border-x-0 border-t-0">
-                <AlertTitle className="line-clamp-none">Chưa cập nhật được thread mới.</AlertTitle>
-                <AlertDescription>Marko sẽ thử lại.</AlertDescription>
-                <div className="col-start-2 mt-1"><Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => threadsQ.refetch()}>Thử lại</Button></div>
-              </Alert>
-            )}
-          </div>
-          <div className="relative min-h-0 flex-1">
-            <iframe
-              id="doc-frame"
-              key={frameKey}
-              ref={bridge.iframeRef}
-              title={`Nội dung tài liệu: ${doc.title}`}
-              src={`/api/versions/${pin.versionId}/render`}
-              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-              className="absolute inset-0 size-full border-0 bg-white"
-            />
-            {!bridge.ready && (
-              <div className="absolute inset-0 bg-background p-6" role={frameSlow ? "alert" : "status"}>
-                {frameSlow ? (
-                  <Empty className="h-full">
-                    <EmptyHeader><EmptyDescription>Tài liệu tải lâu hơn dự kiến hoặc không hiển thị được.</EmptyDescription></EmptyHeader>
-                    <EmptyContent><Button variant="outline" onClick={() => { setFrameSlow(false); setFrameKey((k) => k + 1) }}>Tải lại tài liệu</Button></EmptyContent>
-                  </Empty>
-                ) : (
-                  <div className="space-y-3"><span className="sr-only">Đang tải tài liệu…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-full" /></div>
-                )}
-              </div>
-            )}
-          </div>
-          {floating && (
-            <Button className="fixed z-40 h-10 shadow-md" style={{ top: floating.top, left: floating.left }} onClick={() => selection && startComment(selection.anchor)}>
-              <MessageSquarePlus aria-hidden /> Comment
-            </Button>
-          )}
-        </section>
+          </section>
+        </ResizablePanel>
 
-        {isDesktop && <aside aria-label="Thread" className="flex min-h-0 flex-col border-l">{panel}</aside>}
-      </div>
+        {isDesktop && <ResizableHandle withHandle aria-label="Đổi độ rộng khung thread" />}
+        {isDesktop && (
+          <ResizablePanel id="threads" defaultSize={352} minSize={300} maxSize={560} groupResizeBehavior="preserve-pixel-size">
+            <aside aria-label="Thread" className="flex h-full min-h-0 flex-col">{panel}</aside>
+          </ResizablePanel>
+        )}
+      </ResizablePanelGroup>
 
       {!isDesktop && selection && !pin.readOnly && !sheetOpen && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">

@@ -1,19 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/inter/index.css";
-@import "@fontsource-variable/montserrat/index.css";
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-heading: "Montserrat Variable", var(--font-sans);
-  --color-brand-navy: #17124F;
-  --color-brand-blue: #234B99;
-  --color-brand-sky: #0B74BD;
-  --color-brand-cyan: #9BE3F5;
-  --color-brand-mist: #F3F9FD;
-  --color-brand-ink: #14113F;
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-marker: var(--marker);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -38,27 +33,28 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Neutral theme with a single accent (blue 700, contrast 6.7:1 on white). */
+/* Giấy, mực và bút dạ: nền giấy, chữ mực navy, vàng bút dạ chỉ dùng cho chỗ đang đọc hoặc đang chọn. */
 :root {
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.205 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.205 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.205 0 0);
-  --primary: oklch(0.488 0.2 262);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.965 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.965 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.955 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.5 0.2 27);
-  --border: oklch(0.9 0 0);
-  --input: oklch(0.75 0 0);
-  --ring: oklch(0.488 0.2 262);
+  --radius: 0.625rem;
+  --background: #fbfaf7;
+  --foreground: #1d1b33;
+  --card: #ffffff;
+  --card-foreground: #1d1b33;
+  --popover: #ffffff;
+  --popover-foreground: #1d1b33;
+  --primary: #231f55;
+  --primary-foreground: #ffffff;
+  --secondary: #f1efe9;
+  --secondary-foreground: #1d1b33;
+  --muted: #f1efe9;
+  --muted-foreground: #5c5a6b;
+  --accent: #f1efe9;
+  --accent-foreground: #1d1b33;
+  --destructive: #b3261e;
+  --border: #e5e2da;
+  --input: #8f8c99;
+  --ring: #231f55;
+  --marker: #ffd84d;
 }
 
 @layer base {
@@ -68,25 +64,15 @@
   button, [role="button"], a { touch-action: manipulation; }
 }
 
-/* Nền trang chủ: navy sang cyan, như ảnh tham chiếu. */
-.brand-mesh{background:
- linear-gradient(to top,#9BE3F0 0,rgb(86 187 221/.9) 110px,rgb(43 109 180/0) 250px),
- radial-gradient(120% 60% at 0 0,#17124F,rgb(23 18 79/0)),
- linear-gradient(165deg,#1E2A78,#2A5FAB)}
-.brand-band{background:linear-gradient(100deg,#17124F,#234B99 55%,#2866AF)}
-@media (min-width:1024px){
-.brand-mesh{background:
- radial-gradient(70% 95% at 0 0,#17124F,rgb(23 18 79/.6) 45%,rgb(23 18 79/0)),
- radial-gradient(55% 85% at 100% 0,#A6E3EE,rgb(166 227 238/.55) 40%,rgb(166 227 238/.15) 75%,rgb(166 227 238/0)),
- radial-gradient(60% 90% at 100% 100%,#0B74BD,rgb(11 116 189/.55) 45%,rgb(11 116 189/0)),
- radial-gradient(75% 34% at 42% 104%,#9BE3F0,rgb(155 227 240/.6) 35%,rgb(155 227 240/.15) 72%,rgb(155 227 240/0)),
- linear-gradient(104deg in oklab,#1E2A78,#234B99 34%,#2F72B8 54%,#56BBDD 76%,#74D2E8)}
-.brand-band{background:
- radial-gradient(24% 120% at 100% 100%,#56BBDD,rgb(86 187 221/0)),
- linear-gradient(100deg,#17124F,#234B99 55%,#2866AF)}}
-.brand-dots{background:conic-gradient(at 10px 10px,transparent 75%,rgb(174 232 243/.55) 0) 0 0/16px 16px;
- mask-image:linear-gradient(to top right,transparent,#000 70%)}
-@keyframes brand-float{50%{transform:translateY(-10px)}}
+/* Nét bút dạ: dấu riêng của Marko. Hai đầu hơi xiên và chừa một chút phía trên như tô tay. */
+@utility marker {
+  background: linear-gradient(97deg, transparent 0.15em, var(--marker) 0.2em calc(100% - 0.2em), transparent calc(100% - 0.15em)) 0 60% / 100% 78% no-repeat;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding-inline: 0.25em;
+  margin-inline: -0.25em;
+  color: inherit;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
