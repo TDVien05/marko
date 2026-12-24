@@ -1,4 +1,5 @@
-import { ContactLink, LegalPage, Section } from "../components/LegalPage"
+import { ContactLink } from "../components/LegalLinks"
+import { LegalPage, Section } from "../components/LegalPage"
 
 // Nội dung phải khớp với dữ liệu app thật sự lưu. Đổi cách lưu hoặc gửi dữ liệu thì sửa trang này và ngày cập nhật.
 export function PrivacyPage() {

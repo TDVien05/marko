@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom"
-import { ContactLink, LegalPage, Section } from "../components/LegalPage"
+import { ContactLink } from "../components/LegalLinks"
+import { LegalPage, Section } from "../components/LegalPage"
 
 export function TermsPage() {
   return (

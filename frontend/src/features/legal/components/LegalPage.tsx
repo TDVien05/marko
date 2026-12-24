@@ -1,11 +1,5 @@
 import type { ReactNode } from "react"
-import { PublicLayout } from "./PublicLayout"
-
-export const CONTACT_EMAIL = "vientruongdoan@gmail.com"
-
-export function ContactLink() {
-  return <a href={`mailto:${CONTACT_EMAIL}`} className="break-all underline underline-offset-4">{CONTACT_EMAIL}</a>
-}
+import { PublicLayout, WRAP } from "./PublicLayout"
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -20,11 +14,13 @@ export function LegalPage({ title, updated, children }: { title: string; updated
   return (
     <PublicLayout>
       <title>{`${title} | Marko`}</title>
-      <article className="max-w-[68ch] leading-7">
-        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Cập nhật lần cuối: {updated}</p>
-        {children}
-      </article>
+      <div className={`${WRAP} py-10`}>
+        <article className="mx-auto max-w-[68ch] leading-7">
+          <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Cập nhật lần cuối: {updated}</p>
+          {children}
+        </article>
+      </div>
     </PublicLayout>
   )
 }

@@ -3,7 +3,7 @@ import { UserMenu } from "@/components/UserMenu"
 
 export function Logo() {
   return (
-    <Link to="/" className="flex items-center gap-2 rounded-md font-semibold tracking-tight focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+    <Link to="/" className="flex min-h-11 items-center gap-2 rounded-md font-semibold tracking-tight focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
       <span aria-hidden className="grid size-7 place-items-center rounded-md bg-primary text-sm text-primary-foreground">M</span>
       Marko
     </Link>

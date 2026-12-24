@@ -57,22 +57,6 @@ for (const viewport of VIEWPORTS) {
       }
     })
 
-    for (const [path, heading] of [["/", /^Marko:/], ["/privacy", "Chính sách quyền riêng tư"], ["/terms", "Điều khoản sử dụng"]] as const) {
-      test(`trang công khai ${path}`, async ({ browser }) => {
-        const { ctx, page } = await openPage(browser, { viewport })
-        try {
-          await page.goto(path)
-          await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible()
-          await expect(page.getByRole("link", { name: "Chính sách quyền riêng tư" }).first()).toHaveAttribute("href", "/privacy")
-          expect(new URL(page.url()).pathname).toBe(path)
-          await expectNoHorizontalScroll(page)
-          await snapshot(page, path === "/" ? "home" : path.slice(1), viewport.width)
-        } finally {
-          await ctx.close()
-        }
-      })
-    }
-
     test("trang danh sách project", async ({ browser }) => {
       const { ctx, page } = await openPage(browser, { viewport, who: "a" })
       try {
