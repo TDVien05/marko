@@ -3,6 +3,7 @@ package auth
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"marko/internal/platform/httpx"
 )
@@ -140,14 +141,24 @@ func (c *Controller) logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// googleFailURL là trang đăng nhập báo lỗi, giữ next (vd. đường dẫn lời mời) nếu hợp lệ.
+func (c *Controller) googleFailURL(next string) string {
+	u := c.svc.cfg.AppOrigin + "/login?error=google"
+	if n := SafeNext(next); n != "/" {
+		u += "&next=" + url.QueryEscape(n)
+	}
+	return u
+}
+
 func (c *Controller) googleStart(w http.ResponseWriter, r *http.Request) error {
 	if !c.svc.cfg.GoogleEnabled() {
 		return httpx.NotFound()
 	}
-	authURL, cookie, err := c.svc.GoogleStart(r.Context(), r.URL.Query().Get("next"))
+	next := r.URL.Query().Get("next")
+	authURL, cookie, err := c.svc.GoogleStart(r.Context(), next)
 	if err != nil {
 		slog.Error("khởi tạo đăng nhập Google lỗi", "err", err.Error())
-		http.Redirect(w, r, "/login?error=google", http.StatusFound)
+		http.Redirect(w, r, c.googleFailURL(next), http.StatusFound)
 		return nil
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -162,23 +173,27 @@ func (c *Controller) googleCallback(w http.ResponseWriter, r *http.Request) erro
 	if !c.svc.cfg.GoogleEnabled() {
 		return httpx.NotFound()
 	}
+	next := ""
 	fail := func(err error) error {
 		slog.Warn("đăng nhập Google thất bại", "err", err.Error())
 		c.clearCookie(w, oauthCookie, "/api/auth/google")
-		http.Redirect(w, r, c.svc.cfg.AppOrigin+"/login?error=google", http.StatusFound)
+		http.Redirect(w, r, c.googleFailURL(next), http.StatusFound)
 		return nil
 	}
 	ck, err := r.Cookie(oauthCookie)
 	if err != nil {
 		return fail(err)
 	}
+	if vals, perr := url.ParseQuery(ck.Value); perr == nil {
+		next = vals.Get("next")
+	}
 	q := r.URL.Query()
-	session, next, err := c.svc.GoogleCallback(r.Context(), q.Get("code"), q.Get("state"), ck.Value)
+	session, dest, err := c.svc.GoogleCallback(r.Context(), q.Get("code"), q.Get("state"), ck.Value)
 	if err != nil {
 		return fail(err)
 	}
 	c.clearCookie(w, oauthCookie, "/api/auth/google")
 	c.setSession(w, session)
-	http.Redirect(w, r, c.svc.cfg.AppOrigin+next, http.StatusFound)
+	http.Redirect(w, r, c.svc.cfg.AppOrigin+dest, http.StatusFound)
 	return nil
 }

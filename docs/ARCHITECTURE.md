@@ -7,6 +7,7 @@ Bổ sung cho [SPEC.md](../SPEC.md). Phạm vi hiện tại là các yêu cầu 
 ```text
 docker-compose.yml        db (postgres:16-alpine), mailpit, api (golang:1.26, mount source)
 Dockerfile                production: build frontend + Go -> một image, một origin
+frontend/vercel.json      frontend trên Vercel: chuyển /api sang backend, SPA fallback, header bảo mật
 backend/                  module "marko"
   cmd/server/main.go      nối dependency, graceful shutdown
   migrations/             *.sql, embed, goose chạy khi khởi động
@@ -99,8 +100,8 @@ type Thread = {
 | `POST /api/auth/magic-link` | `{email, next?}` | 204, luôn giống nhau dù email có tài khoản hay không |
 | `POST /api/auth/verify` | `{token, name?}` | `{user, next}` và cookie. Chưa có tài khoản mà thiếu `name`: 409 `NAME_REQUIRED`, token **chưa** bị dùng |
 | `POST /api/auth/logout` | | 204 |
-| `GET /api/auth/google?next=` | | redirect, dùng state, nonce, PKCE |
-| `GET /api/auth/google/callback` | | redirect về `next`; lỗi về `/login?error=google` |
+| `GET /api/auth/google?next=` | | redirect, dùng state, nonce, PKCE; lỗi về `/login?error=google`, kèm `&next=` nếu có |
+| `GET /api/auth/google/callback` | | redirect về `next`; lỗi về `/login?error=google`, kèm `&next=` nếu có |
 
 - Link trong email: `<APP_ORIGIN>/auth/verify?token=...`. Trang này có nút "Đăng nhập", không tự gửi, vì bộ quét email có thể mở link.
 - `next` phải là đường dẫn nội bộ: bắt đầu bằng một `/`, không có `//`, `\` hay ký tự điều khiển. Sai thì dùng `/`.

@@ -4,10 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -33,7 +35,7 @@ type Service struct {
 	mailer  mail.Mailer
 	bg      *bg.Runner
 	limiter *ratelimit.Limiter
-	google  googleClient
+	google  atomic.Pointer[oidc.Provider]
 }
 
 func NewService(pool *pgxpool.Pool, cfg config.Config, mailer mail.Mailer, runner *bg.Runner, lim *ratelimit.Limiter) *Service {

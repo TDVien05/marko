@@ -4,9 +4,10 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
@@ -15,22 +16,19 @@ import (
 	"marko/internal/platform/token"
 )
 
-type googleClient struct {
-	mu       sync.Mutex
-	provider *oidc.Provider
-}
+// googleHTTP giới hạn thời gian gọi Google; Transport để nil (mặc định) cho test thay thế.
+var googleHTTP = &http.Client{Timeout: 10 * time.Second}
 
 func (s *Service) oauthConfig(ctx context.Context) (*oauth2.Config, *oidc.Provider, error) {
-	s.google.mu.Lock()
-	defer s.google.mu.Unlock()
-	if s.google.provider == nil {
-		p, err := oidc.NewProvider(ctx, "https://accounts.google.com")
-		if err != nil {
+	p := s.google.Load()
+	if p == nil {
+		var err error
+		// Nhiều request khởi động nguội có thể cùng discovery, vô hại.
+		if p, err = oidc.NewProvider(ctx, "https://accounts.google.com"); err != nil {
 			return nil, nil, err
 		}
-		s.google.provider = p
+		s.google.Store(p)
 	}
-	p := s.google.provider
 	return &oauth2.Config{
 		ClientID:     s.cfg.GoogleClientID,
 		ClientSecret: s.cfg.GoogleClientSecret,
@@ -42,6 +40,7 @@ func (s *Service) oauthConfig(ctx context.Context) (*oauth2.Config, *oidc.Provid
 
 // GoogleStart trả về URL chuyển hướng và giá trị cookie tạm (state, nonce, PKCE verifier, next).
 func (s *Service) GoogleStart(ctx context.Context, next string) (authURL, cookie string, err error) {
+	ctx = oidc.ClientContext(ctx, googleHTTP)
 	cfg, _, err := s.oauthConfig(ctx)
 	if err != nil {
 		return "", "", err
@@ -57,6 +56,7 @@ func (s *Service) GoogleStart(ctx context.Context, next string) (authURL, cookie
 
 // GoogleCallback kiểm tra state, đổi code, xác minh id_token (nonce, email_verified) rồi tạo session.
 func (s *Service) GoogleCallback(ctx context.Context, code, state, cookie string) (session, next string, err error) {
+	ctx = oidc.ClientContext(ctx, googleHTTP)
 	vals, perr := url.ParseQuery(cookie)
 	if perr != nil || code == "" || state == "" || subtle.ConstantTimeCompare([]byte(vals.Get("s")), []byte(state)) != 1 {
 		return "", "", errors.New("state không khớp")

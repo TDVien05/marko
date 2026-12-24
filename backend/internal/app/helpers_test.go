@@ -46,10 +46,16 @@ func newEnv(t *testing.T) *env {
 
 func newEnvWithMailer(t *testing.T, m *fakeMailer) *env {
 	t.Helper()
+	return newEnvWithConfig(t, m, config.Config{AppOrigin: appOrigin, MailFrom: "Marko <no-reply@marko.local>"})
+}
+
+// newEnvWithConfig dựng app với cấu hình tuỳ ý (vd. APP_ORIGIN https hoặc Google đã cấu hình).
+func newEnvWithConfig(t *testing.T, m *fakeMailer, cfg config.Config) *env {
+	t.Helper()
 	if testPool == nil {
 		t.Skip("DATABASE_URL chưa đặt: bỏ qua test cần database")
 	}
-	a, err := app.New(config.Config{AppOrigin: appOrigin, MailFrom: "Marko <no-reply@marko.local>"}, testPool, m)
+	a, err := app.New(cfg, testPool, m)
 	if err != nil {
 		t.Fatal(err)
 	}
