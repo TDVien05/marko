@@ -1,0 +1,111 @@
+// Package render biến file Markdown/HTML đã lưu thành trang HTML cho iframe sandbox.
+package render
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"html"
+	"strings"
+
+	_ "embed"
+)
+
+// RendererVersion tăng khi đổi cách render, để ETag cũ mất hiệu lực.
+const RendererVersion = "1"
+
+//go:embed theme.css
+var ThemeCSS string
+
+type Warning struct {
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
+type Page struct {
+	HTML     string
+	CSP      string
+	Title    string // rỗng nếu file không có tiêu đề
+	Warnings []Warning
+	Empty    bool // không có nội dung hiển thị
+}
+
+type Renderer struct {
+	viewer     string
+	theme      string
+	origin     string
+	scriptHash string
+	salt       string
+}
+
+func New(viewerJS, themeCSS, appOrigin string) (*Renderer, error) {
+	if strings.Contains(strings.ToLower(viewerJS), "</script") {
+		return nil, errors.New("viewer.js không được chứa </script")
+	}
+	sum := sha256.Sum256([]byte(viewerJS))
+	salt := sha256.Sum256([]byte(viewerJS + "\x00" + themeCSS + "\x00" + RendererVersion + "\x00" + appOrigin))
+	return &Renderer{
+		viewer: viewerJS, theme: themeCSS, origin: appOrigin,
+		scriptHash: base64.StdEncoding.EncodeToString(sum[:]),
+		salt:       hex.EncodeToString(salt[:8]),
+	}, nil
+}
+
+// Salt là phần của ETag phụ thuộc viewer, theme, phiên bản renderer và APP_ORIGIN.
+func (r *Renderer) Salt() string { return r.salt }
+
+func (r *Renderer) viewerTag() string {
+	return `<script data-marko-ui data-app-origin="` + html.EscapeString(r.origin) + `">` + r.viewer + `</script>`
+}
+
+const cspCommon = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; " +
+	"default-src 'none'; style-src 'unsafe-inline' https:; font-src https: data:; " +
+	"connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+
+// CSP trả về Content-Security-Policy của response render theo định dạng.
+func (r *Renderer) CSP(format string) string {
+	if format == "html" {
+		return cspCommon + "; script-src 'unsafe-inline' 'unsafe-eval' https: blob:; worker-src blob:; " +
+			"img-src https: data: blob:; media-src https: data: blob:"
+	}
+	return cspCommon + "; script-src 'sha256-" + r.scriptHash + "'; img-src https: data:"
+}
+
+func (r *Renderer) Render(format, content string) (Page, error) {
+	switch format {
+	case "markdown":
+		return r.renderMarkdown(content)
+	case "html":
+		return r.renderHTML(content)
+	}
+	return Page{}, fmt.Errorf("format không hỗ trợ: %s", format)
+}
+
+func isRelative(u string) bool {
+	u = strings.ToLower(strings.TrimSpace(u))
+	if u == "" || strings.HasPrefix(u, "#") || strings.HasPrefix(u, "//") {
+		return false
+	}
+	for _, p := range []string{"http:", "https:", "data:", "blob:", "mailto:", "about:", "javascript:"} {
+		if strings.HasPrefix(u, p) {
+			return false
+		}
+	}
+	return true
+}
+
+func warnings(relImg, relAsset, scripts int) []Warning {
+	out := []Warning{}
+	if relImg > 0 {
+		out = append(out, Warning{"RELATIVE_IMAGES", relImg})
+	}
+	if relAsset > 0 {
+		out = append(out, Warning{"RELATIVE_ASSETS", relAsset})
+	}
+	if scripts > 0 {
+		out = append(out, Warning{"SCRIPTS_REMOVED", scripts})
+	}
+	return out
+}

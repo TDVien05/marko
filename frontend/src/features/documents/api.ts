@@ -1,0 +1,39 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { del, get, patch, upload } from "@/lib/api"
+import type { Doc, DocDetail, Version, Warning } from "@/lib/types"
+import { projectKey, projectsKey } from "@/features/projects/api"
+
+export const documentsKey = (pid: string) => ["documents", pid] as const
+export const documentKey = (id: string) => ["document", id] as const
+
+export const useDocuments = (pid: string) => useQuery({ queryKey: documentsKey(pid), queryFn: () => get<Doc[]>(`/api/projects/${pid}/documents`) })
+export const useDocument = (id: string) =>
+  useQuery({ queryKey: documentKey(id), queryFn: () => get<DocDetail>(`/api/documents/${id}`), gcTime: 0, staleTime: 0 })
+
+export const uploadDocument = (pid: string, file: File, onProgress: (r: number) => void) =>
+  upload<{ document: Doc; warnings: Warning[] }>(`/api/projects/${pid}/documents`, file, onProgress)
+export const uploadVersion = (docId: string, file: File, onProgress: (r: number) => void) =>
+  upload<{ version: Version; warnings: Warning[] }>(`/api/documents/${docId}/versions`, file, onProgress)
+
+export function useInvalidateDocs(pid: string) {
+  const qc = useQueryClient()
+  return () => {
+    qc.invalidateQueries({ queryKey: documentsKey(pid) })
+    qc.invalidateQueries({ queryKey: projectKey(pid) })
+    qc.invalidateQueries({ queryKey: projectsKey })
+  }
+}
+
+export function useRenameDocument(pid: string) {
+  const invalidate = useInvalidateDocs(pid)
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; title: string }) => patch<Doc>(`/api/documents/${v.id}`, { title: v.title }),
+    onSuccess: (d) => { qc.invalidateQueries({ queryKey: documentKey(d.id) }); invalidate() },
+  })
+}
+
+export function useDeleteDocument(pid: string) {
+  const invalidate = useInvalidateDocs(pid)
+  return useMutation({ mutationFn: (id: string) => del(`/api/documents/${id}`), onSuccess: invalidate })
+}

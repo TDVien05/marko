@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Trang HTML mẫu E2E</title>
+<style>
+  body { font-family: Georgia, serif; margin: 24px; color: #1f2937; background: #fffdf7; }
+  h1 { color: #7c2d12; }
+  .tabs button { margin-right: 8px; padding: 6px 12px; border: 1px solid #a8a29e; background: #fff; }
+  .tabs button[aria-selected="true"] { background: #fde68a; }
+  .panel[hidden] { display: none; }
+  .frame-scroll { height: 180px; overflow: auto; border: 2px solid #78716c; padding: 8px; }
+  .chart { display: flex; align-items: flex-end; gap: 6px; height: 120px; }
+  .chart span { width: 24px; background: #2563eb; }
+</style>
+</head>
+<body>
+<h1>Trang HTML mẫu</h1>
+<p>Đoạn mở đầu có chữ tiếng Việt, emoji 🎉 và liên kết <a href="https://example.com/">ra ngoài</a>.</p>
+
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" id="tab-1" aria-selected="true" aria-controls="panel-1">Tab một</button>
+  <button type="button" role="tab" id="tab-2" aria-selected="false" aria-controls="panel-2">Tab hai</button>
+</div>
+<section id="panel-1" class="panel" role="tabpanel" aria-labelledby="tab-1"><p>Nội dung tab một.</p></section>
+<section id="panel-2" class="panel" role="tabpanel" aria-labelledby="tab-2" hidden><p>Nội dung tab hai.</p></section>
+
+<div class="frame-scroll" id="scroller">
+  <p>Đoạn đầu trong khung cuộn.</p>
+  <p>Đoạn đệm số 1.</p>
+  <p>Đoạn đệm số 2.</p>
+  <p>Đoạn đệm số 3.</p>
+  <p>Đoạn đệm số 4.</p>
+  <p>Đoạn đệm số 5.</p>
+  <p>Đoạn đệm số 6.</p>
+  <p>Đoạn đệm số 7.</p>
+  <p>Đoạn đệm số 8.</p>
+  <p>Đoạn đệm số 9.</p>
+  <p>Đoạn đệm số 10.</p>
+  <p>Đoạn đệm số 11.</p>
+  <p>Đoạn đệm số 12.</p>
+  <p>Đoạn nằm trong khung cuộn để kiểm tra việc tìm thread.</p>
+  <p>Đoạn cuối trong khung cuộn.</p>
+</div>
+
+<div id="drawn"></div>
+<p>Đoạn cuối trang nằm ngoài khung cuộn.</p>
+
+<script>
+  // Vẽ biểu đồ bằng JS sau khi tải, DOM đổi nên anchor phải được tìm lại.
+  var bars = [3, 7, 5, 9]
+  var box = document.getElementById('drawn')
+  var chart = document.createElement('div')
+  chart.className = 'chart'
+  bars.forEach(function (h) {
+    var s = document.createElement('span')
+    s.style.height = h * 12 + 'px'
+    chart.appendChild(s)
+  })
+  box.appendChild(chart)
+
+  // Tab đơn giản.
+  var tabs = document.querySelectorAll('[role=tab]')
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () {
+      tabs.forEach(function (o) {
+        o.setAttribute('aria-selected', String(o === t))
+        document.getElementById(o.getAttribute('aria-controls')).hidden = o !== t
+      })
+    })
+  })
+
+  // localStorage được viewer thay bằng bản trong bộ nhớ, không được ném lỗi.
+  localStorage.setItem('theme', 'warm')
+  document.body.setAttribute('data-theme', localStorage.getItem('theme') || 'none')
+</script>
+</body>
+</html>

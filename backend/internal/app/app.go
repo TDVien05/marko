@@ -1,0 +1,87 @@
+// Package app nối các feature thành một http.Handler; dùng cho main và test.
+package app
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"marko/internal/features/auth"
+	"marko/internal/features/comment"
+	"marko/internal/features/document"
+	"marko/internal/features/document/render"
+	"marko/internal/features/document/viewer"
+	"marko/internal/features/invitation"
+	"marko/internal/features/member"
+	"marko/internal/features/notification"
+	"marko/internal/features/project"
+	"marko/internal/platform/bg"
+	"marko/internal/platform/config"
+	"marko/internal/platform/httpx"
+	"marko/internal/platform/mail"
+	"marko/internal/platform/ratelimit"
+)
+
+type App struct {
+	Handler http.Handler
+	bg      *bg.Runner
+	stop    context.CancelFunc
+}
+
+// New dựng toàn bộ ứng dụng. Gọi Close khi tắt để chờ email nền và dừng các vòng dọn dẹp.
+func New(cfg config.Config, pool *pgxpool.Pool, mailer mail.Mailer) (*App, error) {
+	renderer, err := render.New(viewer.Script, render.ThemeCSS, cfg.AppOrigin)
+	if err != nil {
+		return nil, err
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	runner := &bg.Runner{}
+	limiter := ratelimit.New()
+	go limiter.Run(ctx)
+
+	members := member.NewService(pool)
+	projects := project.NewService(pool, members)
+	docs := document.NewService(pool, members, projects, renderer, limiter)
+	notifier := notification.NewService(pool, cfg, mailer)
+	authSvc := auth.NewService(pool, cfg, mailer, runner, limiter)
+	go authSvc.RunCleanup(ctx)
+
+	authCtl := auth.NewController(authSvc)
+	required, optional := httpx.Middleware(authCtl.Require), httpx.Middleware(authCtl.Optional)
+
+	mux := http.NewServeMux()
+	authCtl.Register(mux)
+	member.NewController(members).Register(mux, required)
+	project.NewController(projects).Register(mux, required)
+	invitation.NewController(invitation.NewService(pool, members, cfg, mailer, limiter)).Register(mux, required, optional)
+	document.NewController(docs).Register(mux, required)
+	comment.NewController(comment.NewService(pool, members, docs, projects, notifier, runner, limiter)).Register(mux, required)
+
+	mux.Handle("GET /api/health", httpx.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		httpx.JSON(w, 200, map[string]bool{"ok": true})
+		return nil
+	}))
+	mux.Handle("/api/", httpx.HandlerFunc(func(http.ResponseWriter, *http.Request) error { return httpx.NotFound() }))
+	if cfg.StaticDir != "" {
+		mux.Handle("/", httpx.SPA(cfg.StaticDir))
+	}
+
+	h := httpx.Chain(mux, httpx.Log, httpx.Recover, httpx.SecurityHeaders, httpx.OriginCheck(cfg.AppOrigin))
+	return &App{Handler: h, bg: runner, stop: stop}, nil
+}
+
+// Close dừng vòng nền và chờ các email đang gửi (tối đa đến khi ctx hết hạn).
+func (a *App) Close(ctx context.Context) error {
+	a.stop()
+	return a.bg.Close(ctx)
+}
+
+// ServerTimeouts áp dụng cho http.Server của main.
+const (
+	ReadHeaderTimeout = 10 * time.Second
+	ReadTimeout       = 30 * time.Second
+	WriteTimeout      = 60 * time.Second
+	IdleTimeout       = 120 * time.Second
+)

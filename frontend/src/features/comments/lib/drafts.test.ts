@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from "vitest"
+import { activeMentionIds, clearDraft, loadDraft, newDraft, saveDraft } from "./drafts"
+
+describe("drafts", () => {
+  it("lưu, đọc, xoá bản nháp theo user/doc/slot", () => {
+    const d = newDraft({ text: "xin chào" })
+    saveDraft("u1", "d1", "new", d)
+    expect(loadDraft("u1", "d1", "new")?.ids).toEqual(d.ids)
+    expect(loadDraft("u2", "d1", "new")).toBeNull()
+    clearDraft("u1", "d1", "new")
+    expect(loadDraft("u1", "d1", "new")).toBeNull()
+  })
+  it("chỉ giữ mention còn trong nội dung, tên có dấu cách", () => {
+    const ms = [{ id: "a", name: "Nguyễn Văn An" }, { id: "b", name: "Bình" }]
+    expect(activeMentionIds("chào @Nguyễn Văn An nhé", ms)).toEqual(["a"])
+    expect(activeMentionIds("chào Bình", ms)).toEqual([])
+  })
+})
+
+describe("drafts: dữ liệu hỏng và giới hạn", () => {
+  it("JSON hỏng hoặc sai hình dạng trong localStorage thì trả null, không ném lỗi", () => {
+    const k = "marko:draft:u9:d9:new"
+    for (const raw of ["{", "null", "42", '"chuỗi"', '{"text":1,"mentions":[],"ids":{"thread":"a","comment":"b"}}', '{"text":"x","mentions":"no","ids":{"thread":"a","comment":"b"}}', '{"text":"x","mentions":[],"ids":{"thread":"a"}}', "[]"]) {
+      localStorage.setItem(k, raw)
+      expect(() => loadDraft("u9", "d9", "new")).not.toThrow()
+      expect(loadDraft("u9", "d9", "new")).toBeNull()
+    }
+    localStorage.removeItem(k)
+  })
+  it("lỗi ghi localStorage (hết dung lượng) không làm hỏng luồng", () => {
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("quota", "QuotaExceededError") })
+    try {
+      expect(() => saveDraft("u1", "d1", "new", newDraft({ text: "x" }))).not.toThrow()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+  it("khoá bản nháp tách theo slot: thread và bản nháp mới không ghi đè nhau", () => {
+    saveDraft("u3", "d3", "new", newDraft({ text: "mới" }))
+    saveDraft("u3", "d3", "thread-1", newDraft({ text: "trả lời" }))
+    expect(loadDraft("u3", "d3", "new")?.text).toBe("mới")
+    expect(loadDraft("u3", "d3", "thread-1")?.text).toBe("trả lời")
+    clearDraft("u3", "d3", "new")
+    clearDraft("u3", "d3", "thread-1")
+  })
+  it("mention trùng id chỉ xuất hiện một lần", () => {
+    const ms = [{ id: "a", name: "An" }, { id: "a", name: "An" }]
+    expect(activeMentionIds("@An và @An", ms)).toEqual(["a"])
+  })
+  it("mention đã xoá khỏi nội dung thì không gửi", () => {
+    expect(activeMentionIds("không còn ai", [{ id: "a", name: "An" }])).toEqual([])
+  })
+  // Bug: includes("@An") khớp cả "@Anh". Người được mention không có trong nội dung vẫn nhận thông báo.
+  it("tên là tiền tố của tên khác không được coi là mention", () => {
+    expect(activeMentionIds("chào @Anh nhé", [{ id: "a", name: "An" }])).toEqual([])
+  })
+})

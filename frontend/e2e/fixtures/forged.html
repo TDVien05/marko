@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Trang giả mạo postMessage</title>
+</head>
+<body>
+<h1>Trang giả mạo</h1>
+<p>Đoạn này chỉ để có văn bản làm vùng chọn giả.</p>
+<script>
+// Gửi message giả từ một tài liệu HTML: không được tạo comment hay request ghi.
+window.addEventListener('load', function () {
+  var p = window.parent
+  var unknown = '00000000-0000-4000-8000-000000000000'
+  var exact = document.querySelector('p').textContent.slice(0, 20)
+  p.postMessage({ type: 'marko:ready', headings: [{ id: 'gia', level: 1, text: 'Giả' }] }, '*')
+  p.postMessage({ type: 'marko:selection', selection: { anchor: { exact: exact, prefix: '', suffix: '', start: 0, end: exact.length }, rect: { top: 120, left: 40, width: 300, height: 20 } } }, '*')
+  p.postMessage({ type: 'marko:thread-click', id: unknown }, '*')
+  p.postMessage({ type: 'marko:anchors-resolved', results: [{ id: unknown, start: 0 }] }, '*')
+  p.postMessage({ type: 'marko:thread-click', id: 'x'.repeat(5000) }, '*')
+  document.body.setAttribute('data-forged', '1')
+})
+</script>
+</body>
+</html>

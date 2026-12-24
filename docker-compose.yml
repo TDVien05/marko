@@ -1,0 +1,57 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: marko
+      POSTGRES_PASSWORD: marko
+      POSTGRES_DB: marko
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marko -d marko"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+  api:
+    image: golang:1.26
+    working_dir: /app
+    command: go run ./cmd/server
+    environment:
+      GOFLAGS: -buildvcs=false
+      DATABASE_URL: postgres://marko:marko@db:5432/marko?sslmode=disable
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
+      PORT: "8080"
+      # Mặc định gửi vào Mailpit. Đặt RESEND_API_KEY hoặc SMTP_* trong .env để gửi mail thật (xem .env.example).
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-Marko <no-reply@marko.local>}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    volumes:
+      - ./backend:/app
+      - gomod:/go/pkg/mod
+      - gobuild:/root/.cache/go-build
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+volumes:
+  pgdata:
+  gomod:
+  gobuild:

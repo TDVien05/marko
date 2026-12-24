@@ -1,0 +1,324 @@
+package document
+
+import (
+	"context"
+	"path"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/text/unicode/norm"
+
+	"marko/internal/features/document/render"
+	"marko/internal/features/member"
+	"marko/internal/features/project"
+	"marko/internal/platform/db"
+	"marko/internal/platform/httpx"
+	"marko/internal/platform/ratelimit"
+)
+
+const MaxFileBytes = 2 << 20
+
+type Service struct {
+	pool     *pgxpool.Pool
+	repo     Repository
+	members  *member.Service
+	projects *project.Service
+	renderer *render.Renderer
+	limiter  *ratelimit.Limiter
+}
+
+func NewService(pool *pgxpool.Pool, members *member.Service, projects *project.Service, r *render.Renderer, lim *ratelimit.Limiter) *Service {
+	return &Service{pool: pool, members: members, projects: projects, renderer: r, limiter: lim}
+}
+
+func formatOf(filename string) string {
+	switch strings.ToLower(path.Ext(filename)) {
+	case ".md", ".markdown":
+		return "markdown"
+	case ".html", ".htm":
+		return "html"
+	}
+	return ""
+}
+
+func cleanFilename(name string) string {
+	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name))
+	if r := []rune(name); len(r) > 200 {
+		name = string(r[:200])
+	}
+	if name == "." || name == "/" {
+		return ""
+	}
+	return name
+}
+
+func truncRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return strings.TrimSpace(string(r[:n]))
+	}
+	return s
+}
+
+type prepared struct {
+	filename string
+	format   string
+	content  string
+	title    string
+	warnings []render.Warning
+}
+
+// prepare kiểm tra và chuẩn hoá file upload: đuôi, dung lượng, UTF-8, NUL, BOM, xuống dòng, NFC, có nội dung.
+func (s *Service) prepare(filename string, data []byte) (*prepared, error) {
+	filename = cleanFilename(filename)
+	format := formatOf(filename)
+	if format == "" {
+		return nil, httpx.New(415, "UNSUPPORTED_FILE", "Chỉ nhận file .md, .markdown, .html và .htm.")
+	}
+	if len(data) > MaxFileBytes {
+		return nil, httpx.New(413, "FILE_TOO_LARGE", "File lớn hơn 2 MB.")
+	}
+	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+		return nil, httpx.New(415, "UNSUPPORTED_FILE", "File phải là văn bản UTF-8 hợp lệ và không chứa ký tự NUL.")
+	}
+	text := strings.TrimPrefix(string(data), "\ufeff")
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	text = norm.NFC.String(text)
+	empty := httpx.New(400, "EMPTY_DOCUMENT", "File không có nội dung để hiển thị.")
+	if strings.TrimSpace(text) == "" {
+		return nil, empty
+	}
+	page, err := s.renderer.Render(format, text)
+	if err != nil {
+		return nil, err
+	}
+	if page.Empty {
+		return nil, empty
+	}
+	title := truncRunes(strings.TrimSpace(page.Title), 200)
+	if title == "" {
+		title = truncRunes(strings.TrimSuffix(filename, path.Ext(filename)), 200)
+	}
+	if title == "" {
+		title = "Tài liệu không tên"
+	}
+	return &prepared{filename: filename, format: format, content: text, title: title, warnings: page.Warnings}, nil
+}
+
+func (s *Service) allowUpload(actor uuid.UUID) error {
+	if !s.limiter.Allow("upload:"+actor.String(), 1, 60, time.Hour) {
+		return httpx.RateLimited()
+	}
+	return nil
+}
+
+func (s *Service) List(ctx context.Context, actor, pid uuid.UUID) ([]Doc, error) {
+	if _, err := s.members.RequireMember(ctx, pid, actor); err != nil {
+		return nil, err
+	}
+	return s.repo.ListDocs(ctx, s.pool, pid)
+}
+
+func (s *Service) Create(ctx context.Context, actor, pid uuid.UUID, filename string, data []byte) (UploadResult, error) {
+	if err := s.members.RequireAdmin(ctx, pid, actor); err != nil {
+		return UploadResult{}, err
+	}
+	if err := s.allowUpload(actor); err != nil {
+		return UploadResult{}, err
+	}
+	p, err := s.prepare(filename, data)
+	if err != nil {
+		return UploadResult{}, err
+	}
+	docID := uuid.New()
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.repo.InsertDoc(ctx, tx, docID, pid, p.title, p.format, actor); err != nil {
+			return err
+		}
+		if err := s.repo.InsertVersion(ctx, tx, uuid.New(), docID, 1, p.filename, p.content, actor); err != nil {
+			return err
+		}
+		return s.projects.Touch(ctx, tx, pid)
+	})
+	if err != nil {
+		return UploadResult{}, err
+	}
+	d, err := s.repo.GetDoc(ctx, s.pool, docID)
+	return UploadResult{Document: d, Warnings: p.warnings}, err
+}
+
+// access tìm project của tài liệu rồi kiểm tra quyền; người ngoài nhận 404.
+func (s *Service) access(ctx context.Context, actor, docID uuid.UUID, admin bool) (uuid.UUID, error) {
+	pid, ok, err := s.repo.ProjectOfDoc(ctx, s.pool, docID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !ok {
+		return uuid.Nil, httpx.NotFound()
+	}
+	if admin {
+		err = s.members.RequireAdmin(ctx, pid, actor)
+	} else {
+		_, err = s.members.RequireMember(ctx, pid, actor)
+	}
+	return pid, err
+}
+
+// RequireDocMember cho feature khác (comment): trả project của tài liệu sau khi kiểm tra membership.
+func (s *Service) RequireDocMember(ctx context.Context, actor, docID uuid.UUID) (uuid.UUID, member.Role, error) {
+	pid, ok, err := s.repo.ProjectOfDoc(ctx, s.pool, docID)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if !ok {
+		return uuid.Nil, "", httpx.NotFound()
+	}
+	role, err := s.members.RequireMember(ctx, pid, actor)
+	return pid, role, err
+}
+
+// VersionInDocument: version phải thuộc đúng tài liệu.
+func (s *Service) VersionInDocument(ctx context.Context, q db.DBTX, docID, versionID uuid.UUID) (bool, error) {
+	return s.repo.VersionInDoc(ctx, q, docID, versionID)
+}
+
+func (s *Service) Get(ctx context.Context, actor, docID uuid.UUID) (DocDetail, error) {
+	if _, err := s.access(ctx, actor, docID, false); err != nil {
+		return DocDetail{}, err
+	}
+	d, err := s.repo.GetDoc(ctx, s.pool, docID)
+	if err != nil {
+		return DocDetail{}, err
+	}
+	vs, err := s.repo.ListVersions(ctx, s.pool, docID)
+	return DocDetail{Doc: d, Versions: vs}, err
+}
+
+func (s *Service) Rename(ctx context.Context, actor, docID uuid.UUID, title string) (Doc, error) {
+	if _, err := s.access(ctx, actor, docID, true); err != nil {
+		return Doc{}, err
+	}
+	title = truncRunes(strings.TrimSpace(title), 200)
+	if title == "" || strings.ContainsRune(title, 0) {
+		return Doc{}, httpx.Invalid("Tiêu đề không được để trống.")
+	}
+	if err := s.repo.Rename(ctx, s.pool, docID, title); err != nil {
+		return Doc{}, err
+	}
+	return s.repo.GetDoc(ctx, s.pool, docID)
+}
+
+func (s *Service) Delete(ctx context.Context, actor, docID uuid.UUID) error {
+	pid, err := s.access(ctx, actor, docID, true)
+	if err != nil {
+		return err
+	}
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.repo.Delete(ctx, tx, docID); err != nil {
+			return err
+		}
+		return s.projects.Touch(ctx, tx, pid)
+	})
+}
+
+func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, filename string, data []byte) (VersionResult, error) {
+	pid, err := s.access(ctx, actor, docID, true)
+	if err != nil {
+		return VersionResult{}, err
+	}
+	if err := s.allowUpload(actor); err != nil {
+		return VersionResult{}, err
+	}
+	p, err := s.prepare(filename, data)
+	if err != nil {
+		return VersionResult{}, err
+	}
+	vid := uuid.New()
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		// Khoá dòng documents trước khi cấp số version: hai upload đồng thời nhận số liên tiếp.
+		format, found, err := s.repo.LockDoc(ctx, tx, docID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return httpx.NotFound()
+		}
+		if format != p.format {
+			return httpx.Conflict("FORMAT_MISMATCH", "Version mới phải cùng loại file với tài liệu (Markdown hoặc HTML).")
+		}
+		n, err := s.repo.NextNumber(ctx, tx, docID)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.InsertVersion(ctx, tx, vid, docID, n, p.filename, p.content, actor); err != nil {
+			return err
+		}
+		if err := s.repo.TouchDoc(ctx, tx, docID); err != nil {
+			return err
+		}
+		return s.projects.Touch(ctx, tx, pid)
+	})
+	if err != nil {
+		return VersionResult{}, err
+	}
+	v, err := s.repo.GetVersion(ctx, s.pool, vid)
+	return VersionResult{Version: v, Warnings: p.warnings}, err
+}
+
+// versionAccess: version -> tài liệu -> project -> membership.
+func (s *Service) versionAccess(ctx context.Context, actor, vid uuid.UUID) (*versionRef, error) {
+	ref, err := s.repo.VersionRef(ctx, s.pool, vid)
+	if err != nil {
+		return nil, err
+	}
+	if ref == nil {
+		return nil, httpx.NotFound()
+	}
+	if _, err := s.members.RequireMember(ctx, ref.ProjectID, actor); err != nil {
+		return nil, err
+	}
+	return ref, nil
+}
+
+// RenderETag kiểm tra quyền rồi trả ETag; gọi trước khi quyết định 304.
+func (s *Service) RenderETag(ctx context.Context, actor, vid uuid.UUID) (etag, csp string, err error) {
+	ref, err := s.versionAccess(ctx, actor, vid)
+	if err != nil {
+		return "", "", err
+	}
+	return `"` + vid.String() + "-" + s.renderer.Salt() + `"`, s.renderer.CSP(ref.Format), nil
+}
+
+func (s *Service) Render(ctx context.Context, vid uuid.UUID) (render.Page, error) {
+	ref, err := s.repo.VersionRef(ctx, s.pool, vid)
+	if err != nil {
+		return render.Page{}, err
+	}
+	if ref == nil {
+		return render.Page{}, httpx.NotFound()
+	}
+	content, err := s.repo.Content(ctx, s.pool, vid)
+	if err != nil {
+		return render.Page{}, err
+	}
+	return s.renderer.Render(ref.Format, content)
+}
+
+func (s *Service) Download(ctx context.Context, actor, vid uuid.UUID) (filename, content string, err error) {
+	ref, err := s.versionAccess(ctx, actor, vid)
+	if err != nil {
+		return "", "", err
+	}
+	content, err = s.repo.Content(ctx, s.pool, vid)
+	return ref.Filename, content, err
+}

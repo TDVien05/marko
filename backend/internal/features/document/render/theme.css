@@ -1,0 +1,238 @@
+/* Marko: theme đọc cho Markdown (và HTML không có CSS riêng). Chỉ có chế độ sáng.
+   Font hệ thống có đủ dấu tiếng Việt; cột chữ khoảng 70 ký tự. */
+:root {
+  --marko-fg: #1f2328;
+  --marko-muted: #57606a;
+  --marko-bg: #ffffff;
+  --marko-subtle: #f6f8fa;
+  --marko-border: #d0d7de;
+  --marko-link: #0b5cad;
+  --marko-accent: #0b5cad;
+  --marko-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --marko-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--marko-bg);
+}
+
+body {
+  box-sizing: border-box;
+  max-width: 70ch;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 5rem;
+  background: var(--marko-bg);
+  color: var(--marko-fg);
+  font-family: var(--marko-sans);
+  font-size: 1.0625rem;
+  line-height: 1.75;
+  overflow-wrap: break-word;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+}
+
+main { display: block; }
+
+/* Nhịp tiêu đề: khoảng cách trên lớn hơn khoảng cách dưới để gắn tiêu đề với phần nội dung của nó. */
+h1, h2, h3, h4, h5, h6 {
+  margin: 2em 0 0.6em;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 1rem;
+}
+h1 { margin-top: 0; font-size: 2rem; letter-spacing: -0.02em; }
+h2 { font-size: 1.5rem; padding-bottom: 0.3em; border-bottom: 1px solid var(--marko-border); }
+h3 { font-size: 1.25rem; }
+h4 { font-size: 1.0625rem; }
+h5, h6 { font-size: 1rem; color: var(--marko-muted); }
+h1 + h2, h2 + h3, h3 + h4 { margin-top: 1.25em; }
+
+p, ul, ol, dl, blockquote, pre, table, details, figure { margin: 0 0 1.1em; }
+
+a { color: var(--marko-link); text-underline-offset: 0.15em; text-decoration-thickness: 0.06em; }
+a:hover { text-decoration-thickness: 0.12em; }
+
+:focus-visible {
+  outline: 3px solid #0969da;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+strong, b { font-weight: 650; }
+mark { background: #fff1a8; color: inherit; padding: 0 0.15em; }
+kbd {
+  font: 0.85em var(--marko-mono);
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--marko-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--marko-subtle);
+}
+
+ul, ol { padding-left: 1.6em; }
+li { margin: 0.25em 0; }
+li > ul, li > ol { margin: 0.25em 0 0; }
+li > p { margin-bottom: 0.5em; }
+
+/* Danh sách công việc (chỉ đọc) */
+ul:has(> li > input[type="checkbox"]) { list-style: none; padding-left: 0.25em; }
+li > input[type="checkbox"] {
+  width: 1.05em;
+  height: 1.05em;
+  margin: 0 0.5em 0 0;
+  vertical-align: -0.12em;
+  accent-color: var(--marko-accent);
+}
+
+blockquote {
+  padding: 0.1em 1em;
+  border-left: 4px solid var(--marko-border);
+  color: var(--marko-muted);
+}
+blockquote > :last-child { margin-bottom: 0; }
+
+hr {
+  height: 0;
+  margin: 2.25em 0;
+  border: 0;
+  border-top: 1px solid var(--marko-border);
+}
+
+img, video, canvas { max-width: 100%; height: auto; }
+img { vertical-align: middle; }
+
+/* Code */
+code, pre, samp {
+  font-family: var(--marko-mono);
+  font-size: 0.875em;
+}
+:not(pre) > code {
+  padding: 0.15em 0.4em;
+  background: var(--marko-subtle);
+  border: 1px solid #e6e9ed;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+pre {
+  padding: 1em 1.1em;
+  overflow-x: auto;
+  background: var(--marko-subtle);
+  border: 1px solid var(--marko-border);
+  border-radius: 8px;
+  line-height: 1.55;
+  tab-size: 4;
+}
+pre code { padding: 0; background: none; border: 0; font-size: 1em; }
+
+.marko-code { position: relative; margin: 0 0 1.1em; }
+.marko-code pre { margin: 0; padding-right: 4.5rem; }
+.marko-copy {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.65rem;
+  font: 0.8125rem/1.2 var(--marko-sans);
+  color: #24292f;
+  background: #ffffff;
+  border: 1px solid var(--marko-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.marko-copy:hover { background: #eaeef2; }
+.marko-copy:focus-visible { outline: 3px solid #0969da; outline-offset: 2px; }
+
+/* Tô màu cú pháp (chroma, class CSS). Mọi màu đạt tối thiểu 4.5:1 trên nền #f6f8fa. */
+.chroma { color: #1f2328; background: var(--marko-subtle); }
+.chroma .err { color: #82071e; }
+.chroma .c, .chroma .ch, .chroma .cm, .chroma .c1, .chroma .cs, .chroma .cp, .chroma .cpf { color: #57606a; font-style: italic; }
+.chroma .k, .chroma .kc, .chroma .kd, .chroma .kn, .chroma .kp, .chroma .kr, .chroma .kt { color: #cf222e; }
+.chroma .o, .chroma .ow { color: #a0111f; }
+.chroma .s, .chroma .sa, .chroma .sb, .chroma .sc, .chroma .dl, .chroma .sd, .chroma .s2,
+.chroma .se, .chroma .sh, .chroma .si, .chroma .sx, .chroma .sr, .chroma .s1, .chroma .ss { color: #0a3069; }
+.chroma .m, .chroma .mb, .chroma .mf, .chroma .mh, .chroma .mi, .chroma .il, .chroma .mo { color: #0550ae; }
+.chroma .nf, .chroma .fm, .chroma .nc, .chroma .nn, .chroma .ne { color: #6639ba; }
+.chroma .nb, .chroma .bp, .chroma .nv, .chroma .vc, .chroma .vg, .chroma .vi, .chroma .vm { color: #953800; }
+.chroma .na, .chroma .nt, .chroma .no, .chroma .nl { color: #0550ae; }
+.chroma .nd { color: #6639ba; }
+.chroma .gd { color: #82071e; background: #ffebe9; }
+.chroma .gi { color: #116329; background: #dafbe1; }
+.chroma .ge { font-style: italic; }
+.chroma .gs { font-weight: 700; }
+.chroma .gh, .chroma .gu { color: #0550ae; font-weight: 700; }
+.chroma .go, .chroma .gp { color: #57606a; }
+
+/* Bảng: khung cuộn ngang riêng, bảng rộng không làm vỡ trang */
+.marko-table-scroll {
+  max-width: 100%;
+  margin: 0 0 1.1em;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.marko-table-scroll:focus-visible { outline: 3px solid #0969da; outline-offset: 2px; }
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 0.95em;
+  line-height: 1.5;
+}
+.marko-table-scroll > table { margin: 0; min-width: 100%; }
+th, td { padding: 0.5em 0.85em; border: 1px solid var(--marko-border); text-align: left; vertical-align: top; }
+th { background: var(--marko-subtle); font-weight: 650; }
+tbody tr:nth-child(even) td { background: #fbfcfd; }
+
+/* Chú thích cuối */
+.footnotes {
+  margin-top: 3em;
+  padding-top: 0.5em;
+  border-top: 1px solid var(--marko-border);
+  font-size: 0.9em;
+  color: var(--marko-muted);
+}
+.footnotes hr { display: none; }
+.footnotes ol { padding-left: 1.4em; }
+.footnote-ref, sup > a { font-size: 0.85em; text-decoration: none; padding: 0 0.1em; }
+.footnote-backref { margin-left: 0.3em; text-decoration: none; }
+:target { background: #fff8c5; }
+li:target { background: #fff8c5; }
+
+details { padding: 0.5em 1em; border: 1px solid var(--marko-border); border-radius: 8px; }
+summary { cursor: pointer; font-weight: 600; }
+
+/* Khung thay thế cho ảnh lỗi hoặc đường dẫn tương đối */
+.marko-image-fallback {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.9rem;
+  color: var(--marko-muted);
+  background: var(--marko-subtle);
+  border: 1px dashed #8c959f;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+/* Tô nền thread (CSS Custom Highlight API) */
+::highlight(marko-thread) { background-color: rgba(255, 213, 0, 0.38); color: inherit; }
+::highlight(marko-thread-active) { background-color: rgba(255, 160, 0, 0.55); color: inherit; }
+
+@media (max-width: 640px) {
+  body { padding: 1.25rem 1rem 4rem; font-size: 1rem; line-height: 1.7; }
+  h1 { font-size: 1.65rem; }
+  h2 { font-size: 1.35rem; }
+  h3 { font-size: 1.15rem; }
+  pre { padding: 0.85em 0.9em; border-radius: 6px; }
+  .marko-code pre { padding-right: 1rem; padding-top: 2.6rem; }
+  th, td { padding: 0.4em 0.65em; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}

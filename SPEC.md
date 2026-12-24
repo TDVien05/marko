@@ -1,0 +1,545 @@
+# Marko: Product & Technical Spec
+
+- **Trạng thái:** Đã duyệt, đang triển khai. Hợp đồng kỹ thuật chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Ngày:** 2026-12-24
+- **Tên "Marko":** tên tạm, lấy theo thư mục project
+
+## 1. Tổng quan
+
+Marko là web app để một nhóm đọc và góp ý trên tài liệu Markdown/HTML. Admin tạo project, mời thành viên bằng email và upload file. Hệ thống hiển thị file thành trang đọc đẹp. Thành viên bôi đen đoạn văn bản để comment, trả lời và resolve như Google Docs.
+
+**Vấn đề:** file `.md`/`.html` (thường do dev hoặc AI tạo ra) khó đọc với người không có công cụ phù hợp. Góp ý qua chat thì mất liên kết với đoạn văn đang bàn.
+
+**Luồng cốt lõi:** tạo project → upload file → mời người → người được mời đọc và comment đúng đoạn → admin sửa, upload phiên bản mới → comment cũ vẫn bám đúng chỗ.
+
+### Ngoài phạm vi MVP
+
+- Sửa nội dung tài liệu ngay trên web. Marko chỉ dùng để đọc và comment.
+- Suggest edit, con trỏ realtime của nhiều người.
+- Link công khai cho người không có tài khoản.
+- Thư mục lồng nhau, tìm kiếm toàn văn, tích hợp GitHub/Slack.
+- Thanh toán, gói cước, workspace/tổ chức.
+
+## 2. Thuật ngữ
+
+| Thuật ngữ | Nghĩa |
+|---|---|
+| Project | Không gian chứa tài liệu và thành viên |
+| Document | Một tài liệu trong project, có một hoặc nhiều version |
+| Version | Nội dung của một lần upload, không bao giờ bị sửa |
+| Thread | Một cuộc thảo luận, gắn với một đoạn văn bản hoặc với cả tài liệu |
+| Comment | Một tin nhắn trong thread. Comment đầu tiên mở thread |
+| Anchor | Dữ liệu xác định đoạn văn bản mà thread gắn vào |
+| Orphan | Thread không còn tìm được đoạn gốc trong version đang xem |
+
+## 3. Vai trò và quyền
+
+Vai trò tính theo từng project. Người tạo project tự động là admin. Một người có thể là admin ở project này và member ở project khác.
+
+| Hành động | Admin | Member | Người ngoài |
+|---|:-:|:-:|:-:|
+| Xem project, tài liệu, version cũ | Có | Có | Không |
+| Tải file gốc | Có | Có | Không |
+| Tạo thread, trả lời, @mention | Có | Có | Không |
+| Resolve / mở lại thread | Có | Có | Không |
+| Sửa comment | Của mình | Của mình | Không |
+| Xoá comment | Tất cả | Của mình | Không |
+| Upload, đổi tên, xoá tài liệu | Có | Không | Không |
+| Mời, gửi lại, thu hồi lời mời | Có | Không | Không |
+| Đổi vai trò, xoá thành viên | Có | Không | Không |
+| Đổi tên, xoá project | Có | Không | Không |
+| Rời project | Có* | Có | Không |
+
+\* Project luôn phải có ít nhất một admin. Admin cuối cùng không thể rời, tự hạ quyền hay bị xoá.
+
+**Nguyên tắc bắt buộc:**
+
+- Server kiểm tra quyền ở mọi request. Ẩn nút trên giao diện không được tính là kiểm tra quyền.
+- Người ngoài truy cập tài nguyên của project nhận `404`, không phải `403`, để không lộ việc tài nguyên có tồn tại.
+- Thành viên thiếu quyền nhận `403`.
+- Người bị xoá khỏi project mất quyền ngay ở request kế tiếp. Comment của họ được giữ lại.
+
+## 4. Yêu cầu chức năng
+
+Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sau.
+
+### 4.1 Tài khoản
+
+| ID | Ưu tiên | Yêu cầu |
+|---|---|---|
+| AUTH-1 | P0 | Đăng nhập bằng Google hoặc link gửi qua email. Không dùng mật khẩu |
+| AUTH-2 | P0 | Link đăng nhập dùng một lần, hết hạn sau 15 phút |
+| AUTH-3 | P0 | Email được chuẩn hoá (bỏ khoảng trắng, chữ thường) và là duy nhất. Hai cách đăng nhập cùng một email đã xác minh vào cùng một tài khoản |
+| AUTH-4 | P0 | Lần đầu đăng nhập bằng email, người dùng phải nhập tên hiển thị |
+| AUTH-5 | P0 | Đăng xuất. Session hết hạn sau 30 ngày không hoạt động |
+| AUTH-6 | P1 | Xoá tài khoản: xoá dữ liệu cá nhân, comment còn lại hiện tác giả là "Người dùng đã xoá" |
+
+### 4.2 Project
+
+| ID | Ưu tiên | Yêu cầu |
+|---|---|---|
+| PROJ-1 | P0 | Mọi người đã đăng nhập đều tạo được project (tên 1–100 ký tự, mô tả tuỳ chọn tối đa 500) |
+| PROJ-2 | P0 | Trang chủ liệt kê các project mình tham gia, project có hoạt động gần nhất đứng trước |
+| PROJ-3 | P0 | Admin đổi tên, sửa mô tả |
+| PROJ-4 | P0 | Admin xoá project sau khi gõ lại đúng tên. Việc xoá là vĩnh viễn, gồm cả tài liệu và comment |
+
+### 4.3 Mời thành viên
+
+| ID | Ưu tiên | Yêu cầu |
+|---|---|---|
+| INV-1 | P0 | Admin nhập một hoặc nhiều email (tối đa 20 mỗi lần), chọn vai trò, mặc định là Member |
+| INV-2 | P0 | Kết quả báo riêng từng email: đã gửi, sai định dạng, đã là thành viên, hoặc gửi lỗi |
+| INV-3 | P0 | Lời mời hết hạn sau 7 ngày và chỉ dùng được một lần |
+| INV-4 | P0 | Chỉ tài khoản có email **trùng** email được mời mới nhận được lời mời |
+| INV-5 | P0 | Mở link chỉ hiện trang xác nhận. Người dùng phải bấm "Tham gia" thì mới vào project, vì bộ quét email có thể tự mở link |
+| INV-6 | P0 | Admin xem lời mời đang chờ, gửi lại (link cũ mất hiệu lực, tính lại hạn) hoặc thu hồi |
+| INV-7 | P0 | Mời lại email đang có lời mời chờ thì xử lý như gửi lại, không tạo bản ghi trùng |
+
+**Luồng nhận lời mời**
+
+1. Người nhận bấm link trong email.
+2. Chưa đăng nhập: chuyển sang đăng nhập với email điền sẵn, xong quay lại trang lời mời.
+3. Đăng nhập đúng email: hiện tên project, người mời và nút "Tham gia".
+4. Đăng nhập sai email: báo "Lời mời này gửi tới a***@example.com" kèm nút đổi tài khoản.
+5. Token hết hạn, bị thu hồi hoặc đã dùng: báo rõ và gợi ý liên hệ admin. Nếu người dùng đã là thành viên thì chuyển thẳng vào project.
+
+### 4.4 Tài liệu
+
+| ID | Ưu tiên | Yêu cầu |
+|---|---|---|
+| DOC-1 | P0 | Admin kéo thả hoặc chọn file `.md`, `.markdown`, `.html`, `.htm`. Tối đa 2 MB mỗi file, 10 file mỗi lần |
+| DOC-2 | P0 | File phải là UTF-8 hợp lệ và không rỗng. File lỗi bị từ chối riêng, không ảnh hưởng file khác trong cùng lần upload |
+| DOC-3 | P0 | Tiêu đề lấy theo thứ tự: `title` trong frontmatter (Markdown) hoặc `<title>` (HTML) → H1 đầu tiên → tên file. Admin đổi được |
+| DOC-4 | P0 | Danh sách tài liệu hiện tiêu đề, loại file, số thread đang mở, người và thời điểm cập nhật |
+| DOC-5 | P0 | Admin upload version mới cho tài liệu có sẵn. Phải cùng loại file (Markdown hoặc HTML). Trùng tên file **không** tự ghi đè, admin phải chọn rõ "Upload version mới" |
+| DOC-6 | P0 | Thành viên xem và tải được mọi version. Version cũ chỉ đọc, chỉ hiện các thread tạo trên chính version đó |
+| DOC-7 | P0 | Admin xoá tài liệu sau khi xác nhận. Xoá vĩnh viễn, gồm mọi version và comment |
+| DOC-8 | P0 | Sau khi upload, hiện cảnh báo nếu file có ảnh, script hoặc CSS đường dẫn tương đối (không tải được), hoặc script trong Markdown bị loại bỏ |
+| DOC-9 | P1 | Upload ảnh kèm tài liệu và tự khớp với đường dẫn tương đối |
+| DOC-10 | P2 | So sánh khác biệt giữa hai version |
+
+### 4.5 Trang đọc
+
+| ID | Ưu tiên | Yêu cầu |
+|---|---|---|
+| VIEW-1 | P0 | Markdown hỗ trợ CommonMark và GFM: bảng, checklist (chỉ đọc), gạch ngang, autolink, footnote |
+| VIEW-2 | P0 | Code block có tô màu cú pháp và nút copy |
+| VIEW-3 | P0 | Kiểu chữ dễ đọc: cột chữ khoảng 70 ký tự, dấu tiếng Việt hiển thị đúng, bảng rộng cuộn ngang trong khung riêng |
+| VIEW-4 | P0 | Mục lục tự sinh từ H1–H3, đánh dấu mục đang đọc. Ẩn khi có dưới 2 heading |
+| VIEW-5 | P0 | HTML giữ CSS của file. Nếu file không có CSS nào thì dùng theme của Markdown |
+| VIEW-6 | P0 | Link ngoài mở tab mới. Link `#muc` cuộn trong tài liệu |
+| VIEW-7 | P0 | Ảnh lỗi hoặc đường dẫn tương đối hiện khung thay thế kèm alt text |
+| VIEW-8 | P1 | Dark mode cho giao diện và Markdown. HTML giữ màu gốc |
+| VIEW-9 | P1 | Sơ đồ Mermaid và công thức toán KaTeX trong Markdown |
+
+### 4.6 Comment
+
+| ID | Ưu tiên | Yêu cầu |
+|---|---|---|
+| CMT-1 | P0 | Bôi đen văn bản hiện nút "Comment". Có phím tắt `Ctrl/Cmd + Alt + M` |
+| CMT-2 | P0 | Comment được cho cả tài liệu, không cần chọn đoạn |
+| CMT-3 | P0 | Đoạn có thread đang mở được tô nền. Bấm vào đoạn thì mở thread, bấm vào thread thì cuộn tới đoạn |
+| CMT-4 | P0 | Panel xếp thread theo vị trí trong tài liệu. Thread cho cả tài liệu nằm đầu, orphan nằm nhóm riêng ở cuối |
+| CMT-5 | P0 | Trả lời một cấp, xếp theo thời gian |
+| CMT-6 | P0 | Resolve ẩn thread khỏi danh sách mở và bỏ tô nền. Có bộ lọc "Đang mở / Đã resolve". Mở lại được |
+| CMT-7 | P0 | Trả lời vào thread đã resolve thì tự mở lại thread |
+| CMT-8 | P0 | Sửa comment hiện nhãn "đã sửa". Xoá comment thì nội dung bị xoá thật, để lại dòng "Comment đã bị xoá" nếu thread còn comment khác. Thread không còn comment nào thì biến mất |
+| CMT-9 | P0 | Nội dung là văn bản thuần 1–5.000 ký tự, giữ xuống dòng, URL tự thành link |
+| CMT-10 | P0 | `@` gợi ý thành viên trong project |
+| CMT-11 | P0 | Thay đổi của người khác hiện ra trong khoảng 10 giây khi đang mở tab, không cần tải lại |
+| CMT-12 | P0 | Gửi lỗi thì giữ nguyên nội dung đang gõ và cho thử lại |
+| CMT-13 | P0 | Mỗi thread có link riêng, mở link là tới đúng thread |
+| CMT-14 | P1 | Emoji reaction |
+
+### 4.7 Thông báo
+
+| ID | Ưu tiên | Yêu cầu |
+|---|---|---|
+| NOTI-1 | P0 | Gửi email khi: được @mention, có trả lời trong thread mình từng tham gia, hoặc có thread mới trên tài liệu mình đã upload |
+| NOTI-2 | P0 | Không gửi cho chính người thực hiện. Mỗi người nhận tối đa một email cho một comment, dù khớp nhiều điều kiện |
+| NOTI-3 | P0 | Email gồm người viết, tên tài liệu, đoạn trích, nội dung và link tới thread |
+| NOTI-4 | P0 | Mỗi người tắt được email của từng project. Email lời mời và đăng nhập không bị ảnh hưởng |
+| NOTI-5 | P1 | Hộp thông báo trong app và gộp nhiều comment vào một email |
+
+## 5. Màn hình
+
+| Route | Nội dung |
+|---|---|
+| `/login` | Google, form gửi link qua email |
+| `/` | Danh sách project, nút tạo project |
+| `/invite/[token]` | Xác nhận lời mời |
+| `/p/[projectId]` | Danh sách tài liệu, vùng upload (admin) |
+| `/p/[projectId]/members` | Thành viên, lời mời đang chờ. Member chỉ xem danh sách thành viên |
+| `/p/[projectId]/settings` | Tên, mô tả, xoá project (admin); tắt email, rời project (mọi người) |
+| `/p/[projectId]/d/[docId]` | Trang đọc. Tham số `?v=3` chọn version, `?thread=<id>` mở thread |
+
+**Trang đọc trên desktop (từ 1024px)**
+
+```text
++--------------------------------------------------------------------+
+| < Project / Tên tài liệu      [Version 3 v]  [Tải về]  [Comment 5] |
++--------------+-------------------------------------+---------------+
+| Mục lục      |  # Tiêu đề                          | Đang mở | Xong|
+| - Giới thiệu |                                     |               |
+| - Kiến trúc  |  Đoạn văn có [phần được tô nền] ... | An: Chỗ này.. |
+| - Triển khai |                                     |   Bình: Đồng ý|
+|              |                                     | [Trả lời...]  |
++--------------+-------------------------------------+---------------+
+```
+
+**Dưới 1024px:** mục lục nằm trong menu, thread mở dạng bottom sheet. Nút "Comment" cố định cuối màn hình khi có vùng chọn, để không đè lên menu chọn chữ của hệ điều hành.
+
+**Trạng thái phải có ở mỗi màn hình:** đang tải, trống (kèm hành động tiếp theo), lỗi (kèm nút thử lại), không có quyền hoặc không tồn tại.
+
+## 6. Kiến trúc
+
+### 6.1 Stack
+
+| Phần | Lựa chọn |
+|---|---|
+| Backend | Go, `net/http`, pgx. Chia theo feature, mỗi feature có Controller, Service, Repository |
+| Frontend | React, TypeScript, Vite, shadcn/ui, TanStack Query. Chia theo feature |
+| Database | PostgreSQL. File lưu ở cột `text` vì tối đa 2 MB |
+| Đăng nhập | Google OpenID Connect (`go-oidc`) và magic link, session lưu trong database |
+| Email | SMTP, dùng được với mọi nhà cung cấp. Dev dùng Mailpit |
+| Xử lý file | goldmark, chroma, bluemonday cho Markdown; `x/net/html` cho HTML |
+| Cập nhật comment | Polling 10 giây khi tab đang hiển thị |
+
+### 6.2 Pipeline hiển thị
+
+```text
+Markdown -> HTML -> sanitize, tô màu code, gắn id heading -+
+                                                           +-> chèn viewer.js -> iframe sandbox
+HTML ----> parse, bỏ base / meta refresh / meta CSP -------+
+```
+
+- Chỉ lưu file gốc. HTML được tạo khi có request, nên khi vá lỗi sanitizer thì mọi tài liệu cũ được vá theo.
+- Response dùng `Cache-Control: private, no-cache` và ETag gồm ID version và phiên bản renderer. Quyền luôn được kiểm tra trước khi trả `304`.
+- Khi upload, nội dung được chuẩn hoá Unicode về NFC và xuống dòng về `\n`. Tiếng Việt có hai cách mã hoá dấu, không chuẩn hoá thì việc tìm lại đoạn văn có thể sai. File tải về là bản đã chuẩn hoá.
+
+### 6.3 Cách ly nội dung
+
+File upload là nội dung **không tin cậy**, kể cả khi do admin đưa lên. Markdown và HTML dùng chung một loại iframe và một `viewer.js`, nhưng khác nhau về quyền chạy script (D1):
+
+| | Markdown | HTML |
+|---|---|---|
+| Sanitize ở server | Có, theo danh sách cho phép | Không. Chỉ bỏ `base`, `meta refresh`, `meta CSP` |
+| Script trong file | Không chạy | Được chạy, gồm cả thư viện từ CDN `https` |
+| Lớp bảo vệ chính | Sanitize, CSP, sandbox | Sandbox, CSP |
+
+1. **Iframe** có `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"`. **Không bao giờ** thêm `allow-same-origin`, `allow-forms` hay `allow-top-navigation`. Script trong file chạy ở origin rỗng nên không đọc được cookie, storage hay DOM của app.
+2. **CSP trên response của iframe** cũng có chỉ thị `sandbox`, nên mở thẳng URL vẫn bị cách ly. Dùng hash của `viewer.js` thay cho nonce, vì nonce không dùng được với cache `304`.
+
+```text
+Chung:     sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;
+           default-src 'none'; style-src 'unsafe-inline' https:; font-src https: data:;
+           connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'
+Markdown:  script-src 'sha256-<viewer.js>'; img-src https: data:
+HTML:      script-src 'unsafe-inline' 'unsafe-eval' https: blob:; worker-src blob:;
+           img-src https: data: blob:; media-src https: data: blob:
+```
+
+3. **CSP của app** có `frame-src 'self'`, để script trong file không chuyển iframe sang trang giả mạo ở nơi khác, và `frame-ancestors 'none'`.
+4. **Trang cha giữ toàn bộ dữ liệu và lời gọi API.** Iframe không nhận token, session hay nội dung comment, chỉ nhận ID thread và anchor.
+5. **Message từ iframe là không tin cậy**, vì script trong file HTML có thể giả mạo. Trang cha kiểm tra schema và giới hạn độ dài. Không message nào được tự gửi dữ liệu lên server: tạo comment luôn cần người dùng bấm nút trên giao diện của app.
+6. **Script không gọi được mạng** (`fetch`, WebSocket). Biểu đồ phải có dữ liệu nằm sẵn trong file. `localStorage` được thay bằng bản lưu trong bộ nhớ để các file có nút đổi theme không bị lỗi.
+
+**Rủi ro chấp nhận với file HTML:** script vẫn gửi được dữ liệu ra ngoài qua URL ảnh. Thứ nó đọc được chỉ có nội dung tài liệu, đoạn đang bôi đen và anchor (gồm đoạn trích đã được comment). Script cũng có thể vẽ giao diện giả bên trong khung tài liệu.
+
+**Giao thức `postMessage`**
+
+| Chiều | Message | Dữ liệu |
+|---|---|---|
+| iframe → cha | `ready` | Danh sách heading |
+| iframe → cha | `selection` | Anchor và toạ độ vùng chọn, hoặc `null` |
+| iframe → cha | `anchors-resolved` | Với mỗi thread: vị trí hoặc `orphan` |
+| iframe → cha | `thread-click`, `active-heading`, `comment-shortcut` | ID tương ứng nếu có |
+| cha → iframe | `set-anchors` | ID thread và anchor |
+| cha → iframe | `focus-thread`, `scroll-to-heading` | ID |
+
+Trang cha chỉ nhận message có `event.source` đúng là iframe đó và kiểm tra schema. Iframe chỉ nhận message từ `window.parent` với origin của app. Không dùng `event.origin` để nhận diện iframe, vì iframe sandbox có origin là `"null"`.
+
+### 6.4 Anchor của comment
+
+Đây là phần khó nhất của sản phẩm. Anchor lưu theo văn bản, không theo cấu trúc DOM, để vẫn dùng được khi HTML thay đổi.
+
+```json
+{
+  "exact": "đoạn văn được chọn",
+  "prefix": "tối đa 64 ký tự phía trước",
+  "suffix": "tối đa 64 ký tự phía sau",
+  "start": 1024,
+  "end": 1042
+}
+```
+
+- `start`/`end` là vị trí UTF-16 trong chuỗi ghép từ mọi text node của nội dung tài liệu, không tính phần Marko thêm vào như nút copy.
+- Chuỗi này giữ nguyên khoảng trắng. Hàm tạo chuỗi phải là **một hàm duy nhất**, dùng cho cả tạo và tìm anchor.
+- Vùng chọn dài 1–2.000 ký tự, được phép đi qua nhiều đoạn. Vùng chỉ có khoảng trắng bị bỏ qua.
+
+**Thuật toán tìm lại đoạn văn**, chạy trong iframe mỗi khi mở tài liệu và mỗi khi script của file HTML làm thay đổi DOM:
+
+1. Nếu văn bản tại `start..end` bằng `exact` và `prefix`, `suffix` đều khớp: dùng vị trí đó.
+2. Tìm mọi vị trí của `exact`. Không có vị trí nào: orphan.
+3. Chấm điểm mỗi vị trí bằng số ký tự liên tiếp khớp với `prefix` (tính ngược từ cuối) cộng với `suffix` (tính từ đầu).
+4. Có đúng một vị trí thì dùng luôn. Có nhiều vị trí thì chọn vị trí có điểm cao nhất, nếu điểm đó là duy nhất.
+5. Điểm cao nhất bị trùng: orphan. Thà báo mất vị trí còn hơn gắn comment vào sai chỗ.
+
+Orphan vẫn hiện trong panel với đoạn trích gốc, nhãn "Đoạn gốc đã thay đổi" và link tới version ban đầu. Vẫn trả lời và resolve được. Kết quả tìm **không** ghi vào database, nên anchor gốc luôn nguyên vẹn. Tìm gần đúng khi đoạn văn bị sửa nhẹ là P1.
+
+Tô nền bằng CSS Custom Highlight API để không sửa DOM của tài liệu. Trình duyệt không hỗ trợ thì vẫn dùng được panel, chỉ không có tô nền.
+
+## 7. Mô hình dữ liệu
+
+Bảng `sessions` và `login_tokens` mô tả trong docs/ARCHITECTURE.md. ID là UUID, thời gian là `timestamptz` UTC.
+
+```sql
+create table users (
+  id          uuid primary key,
+  email       text not null unique check (email = lower(email)),
+  name        text not null,
+  avatar_url  text,
+  created_at  timestamptz not null default now()
+);
+
+create table projects (
+  id           uuid primary key,
+  name         text not null check (char_length(name) between 1 and 100),
+  description  text not null default '' check (char_length(description) <= 500),
+  created_by   uuid references users on delete set null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+create table memberships (
+  project_id     uuid not null references projects on delete cascade,
+  user_id        uuid not null references users on delete cascade,
+  role           text not null check (role in ('admin', 'member')),
+  email_enabled  boolean not null default true,
+  joined_at      timestamptz not null default now(),
+  primary key (project_id, user_id)
+);
+create index on memberships (user_id);
+
+create table invitations (
+  id           uuid primary key,
+  project_id   uuid not null references projects on delete cascade,
+  email        text not null check (email = lower(email)),
+  role         text not null check (role in ('admin', 'member')),
+  token_hash   text not null unique,
+  invited_by   uuid references users on delete set null,
+  expires_at   timestamptz not null,
+  accepted_at  timestamptz,
+  send_failed  boolean not null default false,
+  created_at   timestamptz not null default now()
+);
+-- Mỗi email có tối đa một lời mời chưa nhận trong một project.
+-- Gửi lại = cập nhật token_hash và expires_at. Thu hồi = xoá dòng.
+create unique index on invitations (project_id, email) where accepted_at is null;
+
+create table documents (
+  id           uuid primary key,
+  project_id   uuid not null references projects on delete cascade,
+  title        text not null check (char_length(title) between 1 and 200),
+  format       text not null check (format in ('markdown', 'html')),
+  created_by   uuid references users on delete set null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create index on documents (project_id, updated_at desc);
+
+create table document_versions (
+  id           uuid primary key,
+  document_id  uuid not null references documents on delete cascade,
+  number       integer not null check (number > 0),
+  filename     text not null,
+  content      text not null,
+  uploaded_by  uuid references users on delete set null,
+  created_at   timestamptz not null default now(),
+  unique (document_id, number),
+  unique (document_id, id)
+);
+
+create table threads (
+  id           uuid primary key,
+  document_id  uuid not null references documents on delete cascade,
+  version_id   uuid not null,
+  anchor       jsonb,               -- null = comment cho cả tài liệu
+  resolved_at  timestamptz,
+  resolved_by  uuid references users on delete set null,
+  created_at   timestamptz not null default now(),
+  -- Bảo đảm version thuộc đúng tài liệu.
+  foreign key (document_id, version_id)
+    references document_versions (document_id, id) on delete cascade
+);
+create index on threads (document_id);
+
+create table comments (
+  id          uuid primary key,     -- client tạo, để gửi lại không bị trùng
+  thread_id   uuid not null references threads on delete cascade,
+  author_id   uuid references users on delete set null,
+  body        text not null check (char_length(body) <= 5000),
+  created_at  timestamptz not null default now(),
+  edited_at   timestamptz,
+  deleted_at  timestamptz           -- khi xoá: body = ''
+);
+create index on comments (thread_id, created_at);
+
+create table comment_mentions (
+  comment_id  uuid not null references comments on delete cascade,
+  user_id     uuid not null references users on delete cascade,
+  primary key (comment_id, user_id)
+);
+```
+
+**Quy tắc cần transaction**
+
+- **Tạo project:** tạo `projects` và membership admin cùng lúc.
+- **Nhận lời mời:** khoá dòng lời mời, kiểm tra hạn và email, tạo membership, ghi `accepted_at`.
+- **Đổi vai trò, xoá thành viên, rời project:** khoá dòng `projects` rồi mới đếm admin. Nếu không, hai admin rời cùng lúc sẽ để lại project không có admin.
+- **Upload version mới:** khoá dòng `documents` rồi lấy số version kế tiếp.
+- **Tạo thread:** tạo thread, comment đầu tiên và mention cùng lúc.
+
+## 8. API
+
+JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng nhập. Endpoint xác thực và cấu trúc JSON nằm trong docs/ARCHITECTURE.md.
+
+| Method và path | Quyền | Mô tả |
+|---|---|---|
+| `GET /api/projects` | Đăng nhập | Project của tôi |
+| `POST /api/projects` | Đăng nhập | Tạo project |
+| `GET /api/projects/:id` | Member | Chi tiết và vai trò của tôi |
+| `PATCH /api/projects/:id` | Admin | Sửa tên, mô tả |
+| `DELETE /api/projects/:id` | Admin | Xoá |
+| `GET /api/projects/:id/members` | Member | Danh sách thành viên |
+| `PATCH /api/projects/:id/members/:userId` | Admin | Đổi vai trò |
+| `DELETE /api/projects/:id/members/:userId` | Admin hoặc chính mình | Xoá hoặc rời |
+| `PATCH /api/projects/:id/notifications` | Member | Bật/tắt email của mình |
+| `GET /api/projects/:id/invitations` | Admin | Lời mời đang chờ |
+| `POST /api/projects/:id/invitations` | Admin | Mời, trả kết quả từng email |
+| `POST /api/invitations/:id/resend` | Admin | Gửi lại |
+| `DELETE /api/invitations/:id` | Admin | Thu hồi |
+| `POST /api/invitations/accept` | Đúng email | Nhận lời mời, token nằm trong body |
+| `GET /api/projects/:id/documents` | Member | Danh sách tài liệu |
+| `POST /api/projects/:id/documents` | Admin | Upload **một** file. Client gọi một lần cho mỗi file |
+| `GET /api/documents/:id` | Member | Metadata và danh sách version |
+| `PATCH /api/documents/:id` | Admin | Đổi tiêu đề |
+| `DELETE /api/documents/:id` | Admin | Xoá |
+| `POST /api/documents/:id/versions` | Admin | Upload version mới |
+| `GET /api/versions/:id/render` | Member | HTML cho iframe |
+| `GET /api/versions/:id/download` | Member | File gốc, luôn là `attachment` |
+| `GET /api/documents/:id/threads` | Member | Mọi thread và comment, hỗ trợ ETag cho polling |
+| `POST /api/documents/:id/threads` | Member | Tạo thread và comment đầu |
+| `PATCH /api/threads/:id` | Member | `{ "resolved": true }` hoặc `false` |
+| `POST /api/threads/:id/comments` | Member | Trả lời |
+| `PATCH /api/comments/:id` | Tác giả | Sửa |
+| `DELETE /api/comments/:id` | Tác giả hoặc admin | Xoá |
+
+**Lỗi** có dạng `{ "error": { "code": "LAST_ADMIN", "message": "..." } }`
+
+| HTTP | Khi nào |
+|---|---|
+| 400 | Dữ liệu sai |
+| 401 | Chưa đăng nhập |
+| 403 | Là thành viên nhưng thiếu quyền, hoặc email không khớp lời mời |
+| 404 | Không tồn tại hoặc không phải thành viên |
+| 409 | `LAST_ADMIN`, `FORMAT_MISMATCH` |
+| 410 | Lời mời hết hạn, đã dùng hoặc bị thu hồi |
+| 413 | File quá lớn |
+| 415 | Loại file hoặc encoding không hỗ trợ |
+| 429 | Vượt giới hạn tần suất |
+
+## 9. Bảo mật
+
+- **XSS từ file upload:** các lớp bảo vệ ở mục 6.3. Đây là rủi ro lớn nhất của sản phẩm.
+- **Token lời mời:** ngẫu nhiên tối thiểu 256 bit, database chỉ lưu hash SHA-256. Không ghi token vào log. Trang lời mời dùng `Referrer-Policy: no-referrer`.
+- **Session:** cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Request thay đổi dữ liệu phải kiểm tra header `Origin`.
+- **IDOR:** mọi truy vấn theo ID phải lần ngược về project và kiểm tra membership. `version_id` và người được mention phải thuộc đúng project.
+- **Comment:** hiển thị dạng văn bản, không render HTML. Link tự động chỉ nhận `http` và `https`.
+- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; comment 30/phút mỗi người.
+- **Email:** escape mọi dữ liệu do người dùng nhập, gồm tên project và tên hiển thị.
+- **Rủi ro chấp nhận:** ảnh, font và CSS ngoài khiến máy chủ bên thứ ba thấy IP người đọc. Đặt `Referrer-Policy: no-referrer` trên iframe để không lộ URL tài liệu.
+
+## 10. Yêu cầu phi chức năng
+
+Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
+
+| Nhóm | Mục tiêu |
+|---|---|
+| Hiệu năng | Tài liệu 200 KB hiện nội dung trong 2 giây (p75, 4G). API comment dưới 300 ms (p95) |
+| Quy mô MVP | 100 thành viên và 500 tài liệu mỗi project, 500 thread mỗi tài liệu |
+| Trình duyệt | Hai phiên bản mới nhất của Chrome, Edge, Firefox, Safari, gồm cả mobile |
+| Accessibility | WCAG 2.2 AA cho giao diện Marko. Mọi thread dùng được bằng bàn phím qua panel. Không phân biệt trạng thái chỉ bằng màu |
+| Ngôn ngữ | Giao diện tiếng Việt. Tài liệu ngôn ngữ nào cũng được |
+| Sao lưu | Database sao lưu hằng ngày, giữ 7 ngày, có thử khôi phục trước khi ra mắt |
+| Theo dõi | Ghi log lỗi server và lỗi gửi email. Không ghi nội dung tài liệu hay comment |
+
+**Gửi email lỗi** không được làm hỏng thao tác chính: comment vẫn được lưu và lỗi được ghi log. Với lời mời, admin thấy trạng thái lỗi và gửi lại được.
+
+## 11. Trường hợp biên
+
+| Tình huống | Hành vi |
+|---|---|
+| Có version mới khi người khác đang đọc | Hiện thông báo "Có version mới" kèm nút tải lại, không tự đổi trang |
+| Đang gõ comment trên version vừa bị thay | Vẫn lưu với version gốc, sau đó tìm vị trí trong version mới |
+| Hai admin upload version cùng lúc | Cả hai được lưu với số version liên tiếp |
+| Bấm gửi hai lần hoặc mạng gửi lại | Cùng ID comment thì chỉ tạo một comment |
+| Tài liệu bị xoá khi đang đọc | Lần polling kế tiếp nhận `404` và hiện "Tài liệu không còn tồn tại" |
+| Người bị xoá khỏi project được mời lại | Tạo membership mới, comment cũ vẫn thuộc về họ |
+| Mention người vừa rời project | Bỏ mention, vẫn lưu comment |
+| Sửa comment để thêm mention | Chỉ gửi email cho người mới được mention |
+| File không có nội dung hiển thị (Markdown rỗng sau sanitize, HTML không có chữ, ảnh hay script) | Từ chối upload và giải thích lý do |
+| HTML dựng nội dung bằng JavaScript | Hiển thị bình thường. Comment được tìm lại vị trí sau khi DOM thay đổi |
+| Đoạn được comment nằm trong tab đang ẩn | Thread vẫn có vị trí. Bấm vào thì báo đoạn này đang bị ẩn |
+| Session hết hạn khi đang gõ | Giữ bản nháp trong trình duyệt, khôi phục sau khi đăng nhập lại |
+
+## 12. Tiêu chí nghiệm thu MVP
+
+**Luồng chính**
+
+- [x] A tạo project, upload file `.md` và `.html`, mời B. B nhận email, tham gia và đọc được cả hai.
+- [x] B bôi đen đoạn văn và comment. A thấy comment trong khoảng 10 giây và nhận được email.
+- [x] A trả lời, resolve, mở lại. B thấy đúng trạng thái.
+- [x] A chèn thêm đoạn văn ở đầu file và upload version mới. Comment của B vẫn nằm đúng đoạn cũ.
+- [x] A xoá đoạn B đã comment và upload lại. Thread thành orphan, vẫn đọc được đoạn trích gốc.
+
+**Quyền và bảo mật**
+
+- [x] Mọi endpoint được test với bốn vai: chưa đăng nhập, người ngoài, member, admin.
+- [x] C mở link mời của B thì không vào được project.
+- [x] Không thể làm project mất admin cuối cùng, kể cả khi hai request chạy đồng thời.
+- [x] Bộ file tấn công (`script`, `onerror`, `javascript:`, SVG có script, `iframe`, `form`, `base`) trong Markdown không chạy được code. Script trong HTML chạy nhưng không đọc được cookie, không gọi được API và không điều hướng được trang cha, cả trong app và khi mở thẳng URL render.
+
+**Anchor (unit test)**
+
+- [x] Đoạn lặp lại nhiều lần, đoạn đi qua nhiều thẻ, tiếng Việt dạng NFC và NFD, emoji, vùng chọn trong bảng và code block.
+- [x] Trường hợp điểm bằng nhau trả về orphan, không đoán.
+
+**Hiển thị**
+
+- [x] File mẫu có đủ cú pháp ở VIEW-1 hiển thị đúng ở 375px và 1440px.
+
+## 13. Kế hoạch triển khai
+
+Mỗi bước kết thúc bằng một thứ chạy được.
+
+| Bước | Nội dung | Xong khi |
+|---|---|---|
+| 1. Thử nghiệm anchor | Iframe sandbox, chọn chữ, tô nền, tìm lại đoạn văn. Chưa có database | Test anchor đạt với file `.md` và `.html` thật |
+| 2. Nền tảng | Đăng nhập, project, phân quyền | Hai tài khoản không thấy project của nhau |
+| 3. Tài liệu | Upload, version, pipeline, trang đọc | Bộ file tấn công bị chặn, file mẫu hiển thị đẹp |
+| 4. Thành viên | Lời mời, email, quản lý vai trò | Luồng mời chạy với email thật |
+| 5. Comment | Thread, trả lời, resolve, mention, polling, email | Mọi mục nghiệm thu ở phần 12 đạt |
+
+Bước 1 làm trước vì rủi ro kỹ thuật cao nhất nằm ở đó. Nếu cách làm không ổn thì phát hiện sớm, trước khi xây phần còn lại.
+
+## 14. Quyết định đã chốt
+
+| # | Câu hỏi | Quyết định | Nếu đổi |
+|---|---|---|---|
+| D1 | File HTML có được chạy JavaScript không? | Được, trong iframe cách ly (mục 6.3) | Sanitize HTML giống Markdown, mất biểu đồ và tab tương tác |
+| D2 | Admin upload version mới và giữ comment cũ? | Có | Nếu bỏ, phần anchor đơn giản hơn nhiều nhưng mỗi lần sửa là mất góp ý |
+| D3 | Có nhiều admin trong một project không? | Có, các admin ngang quyền, kể cả với người tạo | Thêm vai trò Owner không thể bị admin khác xoá |
+| D4 | Member có được upload không? | Không | Nới quyền ở DOC-1 và DOC-5 |
+| D5 | Ảnh đường dẫn tương đối có cần ngay không? | Không, chỉ nhận ảnh `https` và `data:` | Đưa DOC-9 lên P0 và thêm object storage |
+| D6 | Cập nhật comment sau khoảng 10 giây có đủ không? | Đủ | Dùng WebSocket hoặc SSE, thêm hạ tầng |

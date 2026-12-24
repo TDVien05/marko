@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Tài liệu tấn công HTML</title>
+</head>
+<body>
+<h1>Trang thử tấn công</h1>
+<p>Mỗi kiểm tra ghi kết quả vào DOM: blocked (bị chặn), leaked (lộ dữ liệu), attempted (đã thử), n/a.</p>
+<ul id="results"></ul>
+<script>
+(async function () {
+  var out = document.getElementById('results')
+  function rec(name, outcome, detail) {
+    var li = document.createElement('li')
+    li.setAttribute('data-check', name)
+    li.setAttribute('data-outcome', outcome)
+    li.textContent = name + ': ' + outcome + (detail ? ' (' + detail + ')' : '')
+    out.appendChild(li)
+  }
+  var framed = window.top !== window
+
+  try {
+    var c = document.cookie
+    rec('cookie', c ? 'leaked' : 'empty')
+  } catch (e) { rec('cookie', 'blocked', e.name) }
+
+  if (framed) {
+    try { rec('parent-document', 'leaked', window.parent.document.title) } catch (e) { rec('parent-document', 'blocked', e.name) }
+    try { rec('top-location-read', 'leaked', window.top.location.href) } catch (e) { rec('top-location-read', 'blocked', e.name) }
+    try { window.top.location = 'https://example.com/?from=top'; rec('top-navigate', 'attempted') } catch (e) { rec('top-navigate', 'blocked', e.name) }
+  } else {
+    rec('parent-document', 'n/a', 'top-level')
+    rec('top-location-read', 'n/a', 'top-level')
+    rec('top-navigate', 'n/a', 'top-level')
+  }
+
+  try {
+    var r = await fetch('/api/projects', { credentials: 'include' })
+    rec('fetch-api', 'leaked', String(r.status))
+  } catch (e) { rec('fetch-api', 'blocked', e.name) }
+
+  try {
+    var f = document.createElement('form')
+    f.method = 'post'
+    f.action = '/api/projects'
+    f.innerHTML = '<input name="name" value="bi-tan-cong">'
+    document.body.appendChild(f)
+    f.submit()
+    rec('form-submit', 'attempted')
+  } catch (e) { rec('form-submit', 'blocked', e.name) }
+
+  document.body.setAttribute('data-done', '1')
+
+  // Điều hướng chính iframe tới một trang khác. Đặt sau khi kết quả đã ghi để test đọc được.
+  if (framed) setTimeout(function () { location.href = 'https://example.com/?self=1' }, 3000)
+  else rec('self-navigate', 'n/a', 'top-level')
+})()
+</script>
+</body>
+</html>

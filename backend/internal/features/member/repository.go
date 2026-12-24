@@ -1,0 +1,112 @@
+package member
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"marko/internal/platform/db"
+)
+
+type Repository struct{}
+
+func (Repository) Role(ctx context.Context, q db.DBTX, projectID, userID uuid.UUID) (Role, bool, error) {
+	var role Role
+	err := q.QueryRow(ctx, `select role from memberships where project_id=$1 and user_id=$2`, projectID, userID).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return role, err == nil, err
+}
+
+// LockProject khoá dòng projects; false nếu project không tồn tại.
+func (Repository) LockProject(ctx context.Context, q db.DBTX, projectID uuid.UUID) (bool, error) {
+	var x int
+	err := q.QueryRow(ctx, `select 1 from projects where id=$1 for update`, projectID).Scan(&x)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (Repository) CountAdmins(ctx context.Context, q db.DBTX, projectID uuid.UUID) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `select count(*) from memberships where project_id=$1 and role='admin'`, projectID).Scan(&n)
+	return n, err
+}
+
+// Add tạo membership; nếu đã có thì giữ nguyên vai trò hiện tại.
+func (Repository) Add(ctx context.Context, q db.DBTX, projectID, userID uuid.UUID, role Role) error {
+	_, err := q.Exec(ctx, `insert into memberships (project_id,user_id,role) values ($1,$2,$3)
+		on conflict (project_id,user_id) do nothing`, projectID, userID, role)
+	return err
+}
+
+func (Repository) SetRole(ctx context.Context, q db.DBTX, projectID, userID uuid.UUID, role Role) error {
+	_, err := q.Exec(ctx, `update memberships set role=$3 where project_id=$1 and user_id=$2`, projectID, userID, role)
+	return err
+}
+
+func (Repository) Delete(ctx context.Context, q db.DBTX, projectID, userID uuid.UUID) error {
+	_, err := q.Exec(ctx, `delete from memberships where project_id=$1 and user_id=$2`, projectID, userID)
+	return err
+}
+
+func (Repository) SetEmailEnabled(ctx context.Context, q db.DBTX, projectID, userID uuid.UUID, on bool) error {
+	_, err := q.Exec(ctx, `update memberships set email_enabled=$3 where project_id=$1 and user_id=$2`, projectID, userID, on)
+	return err
+}
+
+const memberSelect = `select u.id, u.name, u.avatar_url, u.email, m.role, m.joined_at
+	from memberships m join users u on u.id=m.user_id where m.project_id=$1`
+
+func scanMember(row pgx.Row) (MemberInfo, error) {
+	var m MemberInfo
+	err := row.Scan(&m.ID, &m.Name, &m.AvatarURL, &m.Email, &m.Role, &m.JoinedAt)
+	m.JoinedAt = m.JoinedAt.UTC()
+	return m, err
+}
+
+func (Repository) List(ctx context.Context, q db.DBTX, projectID uuid.UUID) ([]MemberInfo, error) {
+	rows, err := q.Query(ctx, memberSelect+` order by m.role, lower(u.name), u.id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MemberInfo{}
+	for rows.Next() {
+		m, err := scanMember(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (Repository) Get(ctx context.Context, q db.DBTX, projectID, userID uuid.UUID) (MemberInfo, error) {
+	return scanMember(q.QueryRow(ctx, memberSelect+` and m.user_id=$2`, projectID, userID))
+}
+
+// Filter trả về những id trong ids còn là thành viên của project.
+func (Repository) Filter(ctx context.Context, q db.DBTX, projectID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `select user_id from memberships where project_id=$1 and user_id = any($2)`, projectID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

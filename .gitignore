@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+*.test
+*.out
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+.codegraph/
+.ds-receipts/
+.claude/settings.local.json
