@@ -97,6 +97,15 @@ Một service build từ `Dockerfile` ở thư mục gốc, phục vụ cả fro
 
 Healthcheck path: `/api/health`.
 
+### Frontend trên Vercel, backend trên Railway
+
+Trình duyệt chỉ thấy một origin: `https://marko.vientruong.site` (Vercel). `frontend/vercel.json` chuyển tiếp `/api/*` sang `https://api.marko.vientruong.site` (Railway), nên không cần CORS và cookie vẫn cùng origin.
+
+- Vercel: Root Directory là `frontend`. Không cần biến môi trường.
+- Railway: `APP_ORIGIN` là địa chỉ **Vercel**, không phải `api.`.
+- Đổi tên miền backend thì sửa `destination` trong `frontend/vercel.json`. Đổi CSP thì sửa cả `vercel.json` lẫn `appCSP` trong `httpx/middleware.go`.
+- Giới hạn: Railway thấy IP của Vercel chứ không thấy IP người dùng, nên giới hạn 30 link đăng nhập/giờ mỗi IP bị nhiều người dùng chung. Giới hạn 5 lần/giờ mỗi email vẫn đúng.
+
 ## Đăng nhập Google
 
 1. Vào Google Cloud Console, tạo OAuth client loại "Web application".
