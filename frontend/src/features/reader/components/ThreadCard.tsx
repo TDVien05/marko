@@ -5,7 +5,6 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
-import { Item, ItemContent, ItemDescription } from "@/components/ui/item"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CommentItem } from "@/features/comments/components/CommentItem"
 import { Composer } from "@/features/comments/components/Composer"
@@ -56,14 +55,11 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
                     )}
                   </div>
                 )}
-                <Item asChild variant="muted" size="sm" className="min-h-11 w-full cursor-pointer gap-0 rounded-sm border-l-2 border-l-amber-500 p-2 text-left hover:bg-accent lg:min-h-0">
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onSelect(thread.id) }}
-                    aria-label={`Đến đoạn được comment: ${thread.anchor.exact.slice(0, 80)}`}>
-                    <ItemContent className="min-w-0">
-                      <ItemDescription className="line-clamp-3 break-words">{thread.anchor.exact}</ItemDescription>
-                    </ItemContent>
-                  </button>
-                </Item>
+                <Button type="button" variant="secondary" onClick={(e) => { e.stopPropagation(); onSelect(thread.id) }}
+                  aria-label={`Đến đoạn được comment: ${thread.anchor.exact.slice(0, 80)}`}
+                  className="h-auto min-h-11 w-full justify-start rounded-sm border-l-2 border-l-amber-500 p-2 text-left font-normal whitespace-normal text-muted-foreground lg:min-h-0">
+                  <span className="line-clamp-3 min-w-0 break-words">{thread.anchor.exact}</span>
+                </Button>
               </>
             ) : <p className="text-xs text-muted-foreground">Comment cho cả tài liệu</p>}
             {resolved && (

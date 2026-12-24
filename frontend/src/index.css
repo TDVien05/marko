@@ -1,11 +1,19 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/montserrat/index.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-heading: "Montserrat Variable", var(--font-sans);
+  --color-brand-navy: #17124F;
+  --color-brand-blue: #234B99;
+  --color-brand-sky: #0B74BD;
+  --color-brand-cyan: #9BE3F5;
+  --color-brand-mist: #F3F9FD;
+  --color-brand-ink: #14113F;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -59,6 +67,26 @@
   body { @apply bg-background text-foreground font-sans antialiased; overflow-wrap: anywhere; }
   button, [role="button"], a { touch-action: manipulation; }
 }
+
+/* Nền trang chủ: navy sang cyan, như ảnh tham chiếu. */
+.brand-mesh{background:
+ linear-gradient(to top,#9BE3F0 0,rgb(86 187 221/.9) 110px,rgb(43 109 180/0) 250px),
+ radial-gradient(120% 60% at 0 0,#17124F,rgb(23 18 79/0)),
+ linear-gradient(165deg,#1E2A78,#2A5FAB)}
+.brand-band{background:linear-gradient(100deg,#17124F,#234B99 55%,#2866AF)}
+@media (min-width:1024px){
+.brand-mesh{background:
+ radial-gradient(70% 95% at 0 0,#17124F,rgb(23 18 79/.6) 45%,rgb(23 18 79/0)),
+ radial-gradient(55% 85% at 100% 0,#A6E3EE,rgb(166 227 238/.55) 40%,rgb(166 227 238/.15) 75%,rgb(166 227 238/0)),
+ radial-gradient(60% 90% at 100% 100%,#0B74BD,rgb(11 116 189/.55) 45%,rgb(11 116 189/0)),
+ radial-gradient(75% 34% at 42% 104%,#9BE3F0,rgb(155 227 240/.6) 35%,rgb(155 227 240/.15) 72%,rgb(155 227 240/0)),
+ linear-gradient(104deg in oklab,#1E2A78,#234B99 34%,#2F72B8 54%,#56BBDD 76%,#74D2E8)}
+.brand-band{background:
+ radial-gradient(24% 120% at 100% 100%,#56BBDD,rgb(86 187 221/0)),
+ linear-gradient(100deg,#17124F,#234B99 55%,#2866AF)}}
+.brand-dots{background:conic-gradient(at 10px 10px,transparent 75%,rgb(174 232 243/.55) 0) 0 0/16px 16px;
+ mask-image:linear-gradient(to top right,transparent,#000 70%)}
+@keyframes brand-float{50%{transform:translateY(-10px)}}
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

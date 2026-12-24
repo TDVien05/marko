@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom"
 import { FileText, MessageSquare } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { Item, ItemContent, ItemMedia } from "@/components/ui/item"
+import { TextLink } from "@/components/TextLink"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState, LoadingState, QueryError } from "@/components/states"
 import { useProjectContext } from "@/features/projects/useProjectContext"
@@ -39,17 +41,17 @@ export function DocumentsPage() {
                 {q.data.map((d) => (
                   <TableRow key={d.id}>
                     <TableCell className="whitespace-normal">
-                      <div className="flex items-start gap-2">
-                        <FileText className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden />
-                        <div className="min-w-0">
-                          <Link to={`/p/${project.id}/d/${d.id}`} className="font-medium break-words underline-offset-4 hover:underline focus-visible:underline">{d.title}</Link>
+                      <Item size="sm" className="items-start gap-2 border-0 p-0">
+                        <ItemMedia className="mt-1"><FileText className="size-4 text-muted-foreground" aria-hidden /></ItemMedia>
+                        <ItemContent className="min-w-0 gap-0">
+                          <TextLink className="font-medium break-words no-underline hover:underline focus-visible:underline"><Link to={`/p/${project.id}/d/${d.id}`}>{d.title}</Link></TextLink>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                             <Badge variant="outline">{d.format === "markdown" ? "Markdown" : "HTML"}</Badge>
                             <span>Version {d.latestVersion}</span>
                             <span className="md:hidden">· {formatRelative(d.updatedAt)}</span>
                           </div>
-                        </div>
-                      </div>
+                        </ItemContent>
+                      </Item>
                     </TableCell>
                     <TableCell>
                       <span className="inline-flex items-center gap-1" title="Số thread đang mở">

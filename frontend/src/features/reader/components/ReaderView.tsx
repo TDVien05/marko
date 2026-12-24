@@ -6,10 +6,12 @@ import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { UserMenu } from "@/components/UserMenu"
 import { useCreateThread } from "@/features/comments/api"
@@ -247,7 +249,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     <div className="flex h-dvh flex-col">
       <title>{`${doc.title} | Marko`}</title>
       <a href="#doc-frame" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring">Tới nội dung tài liệu</a>
-      <header className="shrink-0 border-b bg-background">
+      <header className="shrink-0 bg-background">
         <div className="flex min-h-14 items-center gap-2 px-2 sm:px-4">
           <Button asChild variant="ghost" size="icon" className="size-11 shrink-0 sm:size-9"><Link to={`/p/${project.id}`} aria-label={`Về project ${project.name}`}><ArrowLeft aria-hidden /></Link></Button>
           <div className="min-w-0 flex-1">
@@ -257,8 +259,9 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
           <ButtonGroup className="hidden lg:flex">{versionSelect}{download}</ButtonGroup>
           <UserMenu />
         </div>
+        <Separator />
         {!isDesktop && (
-          <div className="flex flex-wrap items-center gap-2 border-t px-2 py-1.5">
+          <div className="flex flex-wrap items-center gap-2 px-2 py-1.5">
             {showToc && (
               <Popover open={tocOpen} onOpenChange={setTocOpen}>
                 <PopoverTrigger asChild><Button variant="outline" className="h-10"><ListTree aria-hidden /> Mục lục</Button></PopoverTrigger>
@@ -340,10 +343,10 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
             {!bridge.ready && (
               <div className="absolute inset-0 bg-background p-6" role={frameSlow ? "alert" : "status"}>
                 {frameSlow ? (
-                  <div className="space-y-3 text-sm">
-                    <p>Tài liệu tải lâu hơn dự kiến hoặc không hiển thị được.</p>
-                    <Button variant="outline" onClick={() => { setFrameSlow(false); setFrameKey((k) => k + 1) }}>Tải lại tài liệu</Button>
-                  </div>
+                  <Empty className="h-full">
+                    <EmptyHeader><EmptyDescription>Tài liệu tải lâu hơn dự kiến hoặc không hiển thị được.</EmptyDescription></EmptyHeader>
+                    <EmptyContent><Button variant="outline" onClick={() => { setFrameSlow(false); setFrameKey((k) => k + 1) }}>Tải lại tài liệu</Button></EmptyContent>
+                  </Empty>
                 ) : (
                   <div className="space-y-3"><span className="sr-only">Đang tải tài liệu…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-full" /></div>
                 )}

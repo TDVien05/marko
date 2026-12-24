@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react"
+import { TextLink } from "@/components/TextLink"
 import type { Person } from "@/lib/types"
 
 const URL_RE = "https?:\\/\\/[^\\s<>\"']+"
@@ -16,7 +17,7 @@ export function CommentBody({ body, mentions }: { body: string; mentions: Person
     if (m[1]) {
       // Bỏ dấu câu cuối khỏi link.
       const trimmed = m[1].replace(/[.,;:!?)\]]+$/, "")
-      out.push(<a key={i} href={trimmed} target="_blank" rel="noopener noreferrer nofollow" className="text-primary underline underline-offset-2 break-all">{trimmed}</a>)
+      out.push(<TextLink key={i} className="text-primary"><a href={trimmed} target="_blank" rel="noopener noreferrer nofollow" className="break-all">{trimmed}</a></TextLink>)
       if (trimmed.length < m[1].length) out.push(m[1].slice(trimmed.length))
     } else {
       out.push(<strong key={i} className="font-semibold text-foreground">{m[0]}</strong>)

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Item, ItemContent, ItemActions, ItemGroup, ItemMedia, ItemTitle, ItemDescription, ItemFooter } from "@/components/ui/item"
+import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 import { randomId } from "@/lib/format"
@@ -72,7 +73,7 @@ export function UploadZone({ projectId, compact }: { projectId: string; compact:
           <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={busy} onClick={() => input.current?.click()}>Chọn file</Button>
           <EmptyDescription className="text-xs">.md, .markdown, .html, .htm. Tối đa {MAX_FILES} file mỗi lần, mỗi file 2 MB.</EmptyDescription>
         </EmptyContent>
-        <input ref={input} type="file" multiple accept={ACCEPT} className="sr-only" tabIndex={-1} aria-label="Chọn file tài liệu"
+        <Input ref={input} type="file" multiple accept={ACCEPT} className="hidden" tabIndex={-1} aria-label="Chọn file tài liệu"
           onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; if (f.length) void start(f) }} />
       </Empty>
       {notice && <Alert role="status"><TriangleAlert aria-hidden /><AlertDescription>{notice}</AlertDescription></Alert>}

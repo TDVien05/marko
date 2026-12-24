@@ -1,12 +1,18 @@
 import { Link, Outlet } from "react-router-dom"
+import { Button } from "@/components/ui/button"
+import { Separator } from "@/components/ui/separator"
 import { UserMenu } from "@/components/UserMenu"
+import { cn } from "@/lib/utils"
 
-export function Logo() {
+/** `light`: chữ trắng, dùng trên nền gradient của trang công khai. */
+export function Logo({ light }: { light?: boolean }) {
   return (
-    <Link to="/" className="flex min-h-11 items-center gap-2 rounded-md font-semibold tracking-tight focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
-      <span aria-hidden className="grid size-7 place-items-center rounded-md bg-primary text-sm text-primary-foreground">M</span>
-      Marko
-    </Link>
+    <Button asChild variant="link" className={cn("h-11 gap-2 px-0 font-heading font-bold tracking-tight hover:no-underline", light ? "text-xl text-white focus-visible:ring-white/80" : "text-base text-foreground")}>
+      <Link to="/">
+        <span aria-hidden className={cn("grid size-7 place-items-center rounded-md text-sm", light ? "bg-white/15 text-white ring-1 ring-white/50" : "bg-primary text-primary-foreground")}>M</span>
+        Marko
+      </Link>
+    </Button>
   )
 }
 
@@ -16,11 +22,12 @@ export function AppShell() {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring">
         Bỏ qua tới nội dung
       </a>
-      <header className="border-b">
+      <header>
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4">
           <Logo />
           <UserMenu />
         </div>
+        <Separator />
       </header>
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 outline-none">
         <Outlet />

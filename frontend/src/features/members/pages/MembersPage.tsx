@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import { FieldError } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -55,13 +56,13 @@ export function MembersPage() {
                 {q.data.map((m) => (
                   <TableRow key={m.id}>
                     <TableCell className="whitespace-normal">
-                      <div className="flex items-center gap-3">
-                        <PersonAvatar name={m.name} url={m.avatarUrl} className="shrink-0" />
-                        <div className="min-w-0">
-                          <div className="font-medium break-words">{m.name}{m.id === me?.id && <span className="ml-1 text-muted-foreground">(bạn)</span>}</div>
-                          <div className="text-xs break-all text-muted-foreground">{m.email}</div>
-                        </div>
-                      </div>
+                      <Item size="sm" className="gap-3 border-0 p-0">
+                        <ItemMedia><PersonAvatar name={m.name} url={m.avatarUrl} className="shrink-0" /></ItemMedia>
+                        <ItemContent className="min-w-0 gap-0">
+                          <ItemTitle className="font-medium break-words">{m.name}{m.id === me?.id && <span className="text-muted-foreground">(bạn)</span>}</ItemTitle>
+                          <ItemDescription className="line-clamp-none text-xs break-all">{m.email}</ItemDescription>
+                        </ItemContent>
+                      </Item>
                     </TableCell>
                     <TableCell>
                       {isAdmin ? (

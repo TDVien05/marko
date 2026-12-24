@@ -10,8 +10,8 @@ const VIEWPORTS = [
   { width: 375, height: 812 },
 ]
 
-async function openPublic(browser: Browser, viewport: { width: number; height: number }) {
-  const ctx = await browser.newContext({ baseURL: BASE_URL, viewport })
+async function openPublic(browser: Browser, viewport: { width: number; height: number }, reducedMotion?: "reduce") {
+  const ctx = await browser.newContext({ baseURL: BASE_URL, viewport, reducedMotion })
   const page = await ctx.newPage()
   const errors: string[] = []
   let unauthorized = 0
@@ -121,6 +121,7 @@ test.describe("trang chủ 1440px", () => {
     const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 })
     try {
       await page.goto("/")
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
       await page.evaluate(() => window.scrollTo(0, 1500))
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000)
       await page.getByRole("link", { name: "Về đầu trang" }).click()
@@ -132,6 +133,57 @@ test.describe("trang chủ 1440px", () => {
   })
 })
 
+test.describe("trang chủ reduce motion", () => {
+  const ringAnimation = (page: Page) =>
+    page.locator('section[aria-labelledby="hero-title"] svg').first().evaluate((el) => ({
+      name: getComputedStyle(el).animationName,
+      running: el.getAnimations().filter((a) => a.playState === "running").length,
+    }))
+
+  test("vòng tròn hero không chạy animation khi reducedMotion", async ({ browser }) => {
+    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 }, "reduce")
+    try {
+      await page.goto("/")
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+      expect(await ringAnimation(page)).toEqual({ name: "none", running: 0 })
+      expectNoErrors()
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test("đối chứng: không reducedMotion thì vòng tròn hero có animation", async ({ browser }) => {
+    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 })
+    try {
+      await page.goto("/")
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+      await expect.poll(() => ringAnimation(page).then((r) => r.name)).not.toBe("none")
+      expectNoErrors()
+    } finally {
+      await ctx.close()
+    }
+  })
+})
+
+for (const width of [320, 768, 1024, 1920]) {
+  test.describe(`không cuộn ngang ${width}px`, () => {
+    for (const path of ["/", "/privacy", "/login"]) {
+      test(`trang ${path}`, async ({ browser }) => {
+        const { ctx, page, expectNoErrors } = await openPublic(browser, { width, height: 900 })
+        try {
+          await page.goto(path)
+          // /login dùng CardTitle role="heading" aria-level=1 (không phải thẻ h1), nên tìm theo role.
+          await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible()
+          await expectNoHorizontalScroll(page)
+          expectNoErrors()
+        } finally {
+          await ctx.close()
+        }
+      })
+    }
+  })
+}
+
 test.describe("trang chủ 375px", () => {
   test("menu mở, Escape đóng và trả focus, link đóng menu và focus mục đích", async ({ browser }) => {
     const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 375, height: 812 })
@@ -141,7 +193,9 @@ test.describe("trang chủ 375px", () => {
       const nav = page.locator("#menu-phone")
 
       await open.click()
-      await expect(page.getByRole("button", { name: "Đóng menu", exact: true })).toHaveAttribute("aria-expanded", "true")
+      // Sheet là dialog modal: khi mở thì nút mở ẩn đi, chỉ còn nút đóng.
+      await expect(page.getByRole("dialog")).toBeVisible()
+      await expect(page.getByRole("button", { name: "Đóng menu", exact: true })).toBeVisible()
       await expect(nav).toBeVisible()
 
       await page.keyboard.press("Escape")

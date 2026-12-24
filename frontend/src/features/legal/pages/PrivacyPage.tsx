@@ -1,3 +1,4 @@
+import { TextLink } from "@/components/TextLink"
 import { ContactLink } from "../components/LegalLinks"
 import { LegalPage, Section } from "../components/LegalPage"
 
@@ -59,7 +60,7 @@ export function PrivacyPage() {
       <Section title="6. Quyền của bạn">
         <p>Bạn có thể yêu cầu xem, sửa, nhận bản sao hoặc xóa dữ liệu cá nhân. Hãy gửi email từ địa chỉ bạn dùng với Marko tới <ContactLink />. Marko phản hồi trong vòng 30 ngày.</p>
         <p>Khi tài khoản bị xóa, tên và email của bạn không còn gắn với các comment cũ. Nội dung comment vẫn còn trong project, trừ khi bạn yêu cầu xóa cả nội dung.</p>
-        <p>Bạn có thể tắt email thông báo trong phần cài đặt của từng project, và gỡ quyền của Marko tại trang <a href="https://myaccount.google.com/connections" className="underline underline-offset-4">kết nối của tài khoản Google</a>.</p>
+        <p>Bạn có thể tắt email thông báo trong phần cài đặt của từng project, và gỡ quyền của Marko tại trang <TextLink><a href="https://myaccount.google.com/connections">kết nối của tài khoản Google</a></TextLink>.</p>
       </Section>
 
       <Section title="7. Bảo mật">

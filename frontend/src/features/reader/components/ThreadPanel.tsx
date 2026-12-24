@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty"
 import { Item, ItemContent, ItemDescription } from "@/components/ui/item"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Composer } from "@/features/comments/components/Composer"
@@ -59,12 +60,13 @@ export function ThreadPanel(p: Props) {
   )
   return (
     <Tabs value={p.tab} onValueChange={(v) => p.onTab(v as PanelTab)} className="flex h-full min-h-0 flex-col gap-0">
-      <div className="border-b p-2">
+      <div className="p-2">
         <TabsList className="group-data-[orientation=horizontal]/tabs:h-11 w-full lg:group-data-[orientation=horizontal]/tabs:h-9">
           <TabsTrigger value="open">Đang mở ({open.length})</TabsTrigger>
           <TabsTrigger value="resolved">Đã resolve ({resolved.length})</TabsTrigger>
         </TabsList>
       </div>
+      <Separator />
       {/* data-vaul-no-drag: cuộn và bôi đen chữ trong danh sách không kéo drawer. Viewport của Radix mặc định display:table nên ép lại thành block để chữ dài xuống dòng. */}
       <ScrollArea data-vaul-no-drag className="min-h-0 flex-1 select-text [&_[data-slot=scroll-area-viewport]>div]:block!">
         <div className="flex flex-col gap-3 p-3">

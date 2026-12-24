@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom"
+import { TextLink } from "@/components/TextLink"
 import { ContactLink } from "../components/LegalLinks"
 import { LegalPage, Section } from "../components/LegalPage"
 
@@ -39,7 +40,7 @@ export function TermsPage() {
       </Section>
 
       <Section title="7. Quyền riêng tư và liên hệ">
-        <p>Cách Marko xử lý dữ liệu được mô tả trong <Link to="/privacy" className="underline underline-offset-4">Chính sách quyền riêng tư</Link>. Các điều khoản này theo pháp luật Việt Nam. Liên hệ: <ContactLink />.</p>
+        <p>Cách Marko xử lý dữ liệu được mô tả trong <TextLink><Link to="/privacy">Chính sách quyền riêng tư</Link></TextLink>. Các điều khoản này theo pháp luật Việt Nam. Liên hệ: <ContactLink />.</p>
       </Section>
     </LegalPage>
   )
