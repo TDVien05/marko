@@ -37,3 +37,16 @@ export type InvitePreview =
   | { status: "ready"; projectName: string; inviterName: string | null; role: Role }
   | { status: "already_member"; projectId: string }
 export type InviteResult = { email: string; status: "sent" | "invalid" | "already_member" | "send_failed" }
+export type ProjectRef = { id: string; name: string }
+export type AccountDeletion = { blocking: ProjectRef[]; deleting: ProjectRef[] }
+export type MyInvitation = { id: string; projectName: string; inviterName: string | null; role: Role; expiresAt: string }
+export type NotificationKind = "mention" | "reply" | "thread" | "version"
+export type Notification = {
+  id: string; kind: NotificationKind
+  projectId: string; projectName: string; documentId: string; documentTitle: string
+  threadId: string | null // null khi kind = "version"
+  versionNumber: number | null // chỉ có khi kind = "version"
+  actor: Person | null // null: tài khoản đã xoá
+  excerpt: string; createdAt: string; read: boolean
+}
+export type NotificationList = { unread: number; items: Notification[] }

@@ -228,11 +228,37 @@ func (s *Service) Preview(ctx context.Context, rawToken string, p *httpx.Princip
 	return map[string]any{"status": "ready", "projectName": rec.ProjectName, "inviterName": rec.InviterName, "role": rec.Role}, nil
 }
 
+// ListMine liệt kê lời mời đang chờ gửi tới email của người dùng (B08).
+func (s *Service) ListMine(ctx context.Context, p httpx.Principal) ([]MyInvitation, error) {
+	return s.repo.ListFor(ctx, s.pool, p.Email)
+}
+
 // Accept khoá dòng lời mời, kiểm tra hạn và email rồi tạo membership trong một transaction.
 func (s *Service) Accept(ctx context.Context, p httpx.Principal, rawToken string) (uuid.UUID, error) {
+	return s.accept(ctx, p, func(tx pgx.Tx) (*record, error) { return s.repo.ByHash(ctx, tx, token.Hash(rawToken), true) })
+}
+
+// AcceptByID nhận lời mời theo id từ danh sách trong app. Lời mời không có hoặc gửi cho email khác: 404.
+func (s *Service) AcceptByID(ctx context.Context, p httpx.Principal, id uuid.UUID) (uuid.UUID, error) {
+	return s.accept(ctx, p, func(tx pgx.Tx) (*record, error) {
+		rec, err := s.repo.ByIDForEmail(ctx, tx, id, p.Email)
+		if rec == nil && err == nil {
+			err = httpx.NotFound()
+		}
+		return rec, err
+	})
+}
+
+// DeleteByEmail xoá mọi lời mời gửi tới email trong transaction của người gọi (xoá tài khoản).
+func (s *Service) DeleteByEmail(ctx context.Context, q db.DBTX, email string) error {
+	return s.repo.DeleteByEmail(ctx, q, email)
+}
+
+// accept là phần thân dùng chung: find tìm và khoá lời mời trong tx.
+func (s *Service) accept(ctx context.Context, p httpx.Principal, find func(tx pgx.Tx) (*record, error)) (uuid.UUID, error) {
 	var pid uuid.UUID
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		rec, err := s.repo.ByHash(ctx, tx, token.Hash(rawToken), true)
+		rec, err := find(tx)
 		if err != nil {
 			return err
 		}
@@ -241,7 +267,7 @@ func (s *Service) Accept(ctx context.Context, p httpx.Principal, rawToken string
 		}
 		pid = rec.ProjectID
 		if rec.AcceptedAt != nil || rec.Expired {
-			// Đã là thành viên thì coi như xong; không thì token vô dụng.
+			// Đã là thành viên thì coi như xong; không thì lời mời vô dụng.
 			if ok, err := s.members.IsMember(ctx, tx, pid, p.ID); err != nil {
 				return err
 			} else if ok {

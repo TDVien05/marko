@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/google/uuid"
+
 	"marko/internal/platform/httpx"
 )
 
@@ -20,6 +22,9 @@ func NewController(svc *Service) *Controller { return &Controller{svc} }
 func (c *Controller) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/auth/config", httpx.HandlerFunc(c.config))
 	mux.Handle("GET /api/auth/me", c.Require(httpx.HandlerFunc(c.me)))
+	mux.Handle("PATCH /api/auth/me", c.Require(httpx.HandlerFunc(c.rename)))
+	mux.Handle("DELETE /api/auth/me", c.Require(httpx.HandlerFunc(c.deleteMe)))
+	mux.Handle("GET /api/auth/me/deletion", c.Require(httpx.HandlerFunc(c.deletion)))
 	mux.Handle("POST /api/auth/magic-link", httpx.HandlerFunc(c.magicLink))
 	mux.Handle("POST /api/auth/verify", httpx.HandlerFunc(c.verify))
 	mux.Handle("POST /api/auth/logout", httpx.HandlerFunc(c.logout))
@@ -95,6 +100,46 @@ func (c *Controller) config(w http.ResponseWriter, r *http.Request) error {
 func (c *Controller) me(w http.ResponseWriter, r *http.Request) error {
 	p := httpx.Actor(r)
 	httpx.JSON(w, 200, User{ID: p.ID, Email: p.Email, Name: p.Name, AvatarURL: p.AvatarURL})
+	return nil
+}
+
+func (c *Controller) rename(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := httpx.Decode(w, r, &body); err != nil {
+		return err
+	}
+	u, err := c.svc.UpdateName(r.Context(), httpx.Actor(r).ID, body.Name)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, 200, u)
+	return nil
+}
+
+func (c *Controller) deletion(w http.ResponseWriter, r *http.Request) error {
+	out, err := c.svc.Deletion(r.Context(), httpx.Actor(r).ID)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, 200, out)
+	return nil
+}
+
+func (c *Controller) deleteMe(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		ConfirmEmail string      `json:"confirmEmail"`
+		DeletingIDs  []uuid.UUID `json:"deletingIds"`
+	}
+	if err := httpx.Decode(w, r, &body); err != nil {
+		return err
+	}
+	if err := c.svc.DeleteAccount(r.Context(), httpx.Actor(r), body.ConfirmEmail, body.DeletingIDs); err != nil {
+		return err
+	}
+	c.clearCookie(w, sessionCookie, "/")
+	httpx.NoContent(w)
 	return nil
 }
 

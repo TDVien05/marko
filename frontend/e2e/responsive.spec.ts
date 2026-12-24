@@ -106,6 +106,32 @@ for (const viewport of VIEWPORTS) {
       }
     })
 
+    test("trang tài khoản", async ({ browser }) => {
+      const { ctx, page } = await openPage(browser, { viewport, who: "a" })
+      try {
+        await page.goto("/account")
+        await expect(page.getByRole("heading", { name: "Tài khoản", exact: true })).toBeVisible()
+        await expectNoHorizontalScroll(page)
+        await snapshot(page, "account", viewport.width)
+      } finally {
+        await ctx.close()
+      }
+    })
+
+    test("popover chuông thông báo không tràn ngang", async ({ browser }) => {
+      const { ctx, page } = await openPage(browser, { viewport, who: "a" })
+      try {
+        await page.goto(`/p/${projectId}`)
+        await expect(page.getByRole("heading", { name: "Tài liệu", exact: true })).toBeVisible()
+        await page.getByRole("button", { name: /^Thông báo/ }).click()
+        await expect(page.getByRole("heading", { name: "Thông báo", exact: true })).toBeVisible()
+        await expectNoHorizontalScroll(page)
+        await snapshot(page, "bell", viewport.width)
+      } finally {
+        await ctx.close()
+      }
+    })
+
     test("trang đọc Markdown", async ({ browser }) => {
       const { ctx, page } = await openPage(browser, { viewport, who: "a" })
       try {

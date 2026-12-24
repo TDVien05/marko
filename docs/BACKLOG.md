@@ -42,17 +42,17 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Nghiệm thu:** hai người dùng sau cùng proxy có bộ đếm riêng. Giả header không vượt được giới hạn theo IP kết nối và giới hạn 5 lần/giờ mỗi email.
 
 ### B06. Không đổi được tên hiển thị
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 2.
 - **Vì sao cần:** tên nhập một lần lúc đăng nhập đầu. Gõ sai thì sai mãi, trong khi tên là cách nhóm nhận ra ai góp ý và là chữ dùng để @mention.
 - **Nghiệm thu:** trang tài khoản đổi được tên 1–100 ký tự. Tên mới hiện ở comment cũ, danh sách thành viên và menu.
 
 ### B07. Không tự xoá được tài khoản (SPEC AUTH-6)
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 2.
 - **Vì sao cần:** trang quyền riêng tư hứa quyền xoá, hiện phải gửi email và người vận hành sửa database bằng tay.
 - **Nghiệm thu:** gõ lại email để xác nhận. Xoá tài khoản, phiên, membership, mention, thông báo và lời mời gửi tới email đó. Comment còn lại hiện "Người dùng đã xoá". Là admin cuối cùng của project còn người khác thì bị chặn và chỉ ra project nào. Project chỉ có một mình bị xoá theo, có cảnh báo trước.
 
 ### B08. Người được mời đăng nhập mà không thấy lời mời
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 2.
 - **Hiện tại:** chỉ vào được bằng link trong email. Email vào thư rác hoặc gửi lỗi thì người đó thấy trang trống.
 - **Vì sao cần:** luồng mời đứt ở bước đầu tiên của thành viên mới.
 - **Nghiệm thu:** trang danh sách project hiện lời mời còn hạn gửi tới đúng email của tài khoản, kèm nút "Tham gia". Người khác không thấy và không nhận được (404).
@@ -64,13 +64,13 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Nghiệm thu:** sửa vài chữ trong đoạn thì thread vẫn đúng đoạn đó. Đoạn bị xoá hẳn, hoặc có hai chỗ giống nhau như nhau, thì vẫn là orphan. Tìm 500 thread trong tài liệu 2 MB không làm treo trang.
 
 ### B10. Không có hộp thông báo, mỗi comment là một email (SPEC NOTI-5)
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 2.
 - **Hiện tại:** 8 góp ý liên tiếp gửi 8 email cho cùng một người. Tắt email thì không còn cách nào biết có góp ý mới.
 - **Vì sao cần:** nhiều email làm người ta tắt thông báo, và gói gửi email miễn phí có hạn mức theo ngày.
 - **Nghiệm thu:** chuông trên thanh đầu hiện số chưa đọc và danh sách mới nhất, bấm vào tới đúng thread. Các thông báo gần nhau của cùng tài liệu được gộp vào một email. Tắt email thì vẫn có trong hộp. Đọc trước khi email được gửi thì không gửi nữa. Server khởi động lại không làm mất email đang chờ.
 
 ### B11. Người đã góp ý không biết có version mới
-- **Trạng thái:** chưa làm.
+- **Trạng thái:** xong, vòng 2.
 - **Vì sao cần:** người góp ý cần quay lại xem bản đã sửa để resolve hoặc góp ý tiếp.
 - **Nghiệm thu:** upload version mới thì những người từng comment trong tài liệu nhận thông báo trong app và email (nếu bật), trừ người upload.
 

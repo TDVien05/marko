@@ -1,5 +1,5 @@
-import { useNavigate } from "react-router-dom"
-import { LogOut } from "lucide-react"
+import { Link, useNavigate } from "react-router-dom"
+import { LogOut, UserRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { PersonAvatar } from "@/components/PersonAvatar"
@@ -24,6 +24,9 @@ export function UserMenu() {
           <div className="truncate text-xs text-muted-foreground">{me.email}</div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/account"><UserRound aria-hidden /> Tài khoản</Link>
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => logout.mutate(undefined, { onSettled: () => navigate("/login", { replace: true }) })}>
           <LogOut aria-hidden /> Đăng xuất
         </DropdownMenuItem>

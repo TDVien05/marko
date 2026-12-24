@@ -41,6 +41,7 @@ frontend/
 | `TRUST_PROXY` | `false` | `true` thì IP kết nối lấy từ `X-Real-IP`, IP người dùng lấy từ `X-Vercel-Forwarded-For` nếu có |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | trống | trống thì ẩn nút Google |
 | `STATIC_DIR` | trống | production: thư mục frontend đã build |
+| `NOTIFY_DELAY` | `1s` (Compose dev; mặc định của server là `2m`) | thời gian gộp email thông báo, `time.ParseDuration`; dưới `1s` thì server không khởi động |
 
 Cookie có `Secure` khi `APP_ORIGIN` là `https`. Redirect URI của Google: `<APP_ORIGIN>/api/auth/google/callback`. Vite proxy `/api` sang `:8080`.
 
@@ -67,6 +68,20 @@ type Project = {
   memberCount: number; documentCount: number; updatedAt: string
 }
 type Member = Person & { email: string; role: Role; joinedAt: string }
+type ProjectRef = { id: string; name: string }
+type AccountDeletion = { blocking: ProjectRef[]; deleting: ProjectRef[] }
+type MyInvitation = { id: string; projectName: string; inviterName: string | null; role: Role; expiresAt: string }
+type NotificationKind = "mention" | "reply" | "thread" | "version"
+type Notification = {
+  id: string; kind: NotificationKind
+  projectId: string; projectName: string; documentId: string; documentTitle: string
+  threadId: string | null        // null khi kind = "version"
+  versionNumber: number | null   // chỉ có khi kind = "version"
+  actor: Person | null           // null: tài khoản đã xoá
+  excerpt: string                // 200 ký tự đầu của comment, "" với version
+  createdAt: string; read: boolean
+}
+type NotificationList = { unread: number; items: Notification[] }  // tối đa 50, mới nhất trước
 type Invitation = {
   id: string; email: string; role: Role; invitedBy: Person | null
   expiresAt: string; expired: boolean; sendFailed: boolean; createdAt: string
@@ -97,6 +112,9 @@ type Thread = {
 |---|---|---|
 | `GET /api/auth/config` | | `{google: boolean}` |
 | `GET /api/auth/me` | | `User` hoặc 401 |
+| `PATCH /api/auth/me` | `{name}` | 200 `User`. Rỗng sau khi trim hoặc quá 100 ký tự: 400 |
+| `GET /api/auth/me/deletion` | | 200 `AccountDeletion` |
+| `DELETE /api/auth/me` | `{confirmEmail, deletingIds: string[]}` | 204 và xoá cookie. Email sai: 400. Còn `blocking`: 409 `LAST_ADMIN`, message có tên project. `deleting` ở server có project ngoài `deletingIds`: 409 `CONFLICT` |
 | `POST /api/auth/magic-link` | `{email, next?}` | 204, luôn giống nhau dù email có tài khoản hay không |
 | `POST /api/auth/verify` | `{token, name?}` | `{user, next}` và cookie. Chưa có tài khoản mà thiếu `name`: 409 `NAME_REQUIRED`, token **chưa** bị dùng |
 | `POST /api/auth/logout` | | 204 |
@@ -107,6 +125,9 @@ type Thread = {
 - `next` phải là đường dẫn nội bộ: bắt đầu bằng một `/`, không có `//`, `\` hay ký tự điều khiển. Sai thì dùng `/`.
 - Token và session ngẫu nhiên 256 bit, chỉ lưu SHA-256. Session gia hạn khi `last_used_at` cũ hơn 1 giờ, hết hạn sau 30 ngày không dùng.
 - Google chỉ nhận khi `email_verified` là true. Khớp tài khoản theo email.
+- Đăng nhập Google chỉ dùng tên Google khi tạo tài khoản mới, sau đó chỉ cập nhật avatar, nên không ghi đè tên người dùng đã đổi.
+- `confirmEmail` so sánh sau `mail.Normalize`. `blocking` là project mà mình là admin duy nhất và còn thành viên khác; `deleting` là project chỉ có mình, bị xoá theo.
+- Xoá tài khoản chạy trong một transaction, đúng thứ tự: khoá các project của mình (theo id), khoá dòng `users`, tính `blocking`/`deleting` bằng câu lệnh riêng sau khi khoá, kiểm tra, xoá `deleting`, xoá mọi lời mời gửi tới email đó (kể cả đã nhận) và `login_tokens` của email, rồi xoá `users`. Session, membership, mention và thông báo xoá theo (cascade); `author_id` của comment và các cột `created_by`, `uploaded_by` thành null nên giao diện hiện "Người dùng đã xoá".
 
 ```sql
 create table login_tokens (token_hash text primary key, email text not null, next text not null, expires_at timestamptz not null, created_at timestamptz not null default now());
@@ -127,7 +148,7 @@ create table sessions (token_hash text primary key, user_id uuid not null refere
 | `DELETE /api/projects/{id}/members/{userId}` | | 204 |
 | `PATCH /api/projects/{id}/notifications` | `{emailEnabled}` | 204 |
 
-`projects.updated_at` được cập nhật khi sửa project, upload hoặc xoá tài liệu, và khi có comment mới.
+`projects.updated_at` được cập nhật khi sửa project, upload hoặc xoá tài liệu, và khi thêm, sửa hoặc xoá comment.
 
 ### Lời mời
 
@@ -139,6 +160,8 @@ create table sessions (token_hash text primary key, user_id uuid not null refere
 | `DELETE /api/invitations/{id}` | | 204 |
 | `POST /api/invitations/preview` | `{token}` | xem dưới, **không cần đăng nhập** |
 | `POST /api/invitations/accept` | `{token}` | `{projectId}` |
+| `GET /api/invitations` | | `MyInvitation[]`: còn hạn, chưa nhận, gửi tới đúng email của người đang đăng nhập |
+| `POST /api/invitations/{id}/accept` | | 200 `{projectId}`. Không có hoặc gửi tới email khác: 404. Hết hạn: 410 `INVITE_GONE`. Đã nhận mà vẫn là thành viên: 200 |
 
 `preview` trả một trong các dạng sau, token không dùng được thì 410:
 
@@ -149,7 +172,36 @@ create table sessions (token_hash text primary key, user_id uuid not null refere
 | { status: "already_member"; projectId: string }   // cả khi token đã dùng hoặc hết hạn
 ```
 
+Nhận bằng token và nhận bằng `id` dùng chung một hàm: khoá dòng lời mời (`for update`), kiểm tra hạn và email rồi thêm membership.
+
 Email trùng nhau trong một lần mời được gộp lại. Người đã là thành viên mà nhận lời mời thì giữ vai trò hiện tại.
+
+### Thông báo (hộp thông báo trong app)
+
+| Endpoint | Body | Kết quả |
+|---|---|---|
+| `GET /api/notifications` | | 200 `NotificationList` |
+| `POST /api/notifications/read` | `{ids: string[]}` (1–50) **hoặc** `{upTo: string}` | 204. Thiếu cả hai, có cả hai, hoặc quá 50 ID: 400. ID của người khác bị bỏ qua |
+
+- `upTo` là nguyên văn `items[0].createdAt` (không chuyển qua `Date`, vì sẽ mất micro giây); chỉ đánh dấu các thông báo có `createdAt <= upTo`.
+- Mỗi người có tối đa một dòng cho một comment (`unique (comment_id, user_id)`). Thông báo ghi **trong transaction** của comment hoặc version, nên lỗi ghi thì rollback cả comment.
+- Người nhận là thành viên hiện tại, khác người thực hiện. `mention`: được @mention (kể cả khi sửa comment để nhắc thêm người; dòng cũ của người đó thành chưa đọc và chưa gửi email). `reply`: tác giả khác còn sống trong thread. `thread`: người từng upload version của tài liệu. `version`: mọi tác giả comment còn sống trong tài liệu, trừ người upload; chỉ ghi khi upload version mới, không ghi khi tạo tài liệu.
+- Mọi truy vấn đọc join `memberships` của chính người nhận và lọc `comments.deleted_at is null` (xoá mềm không cascade). Rời project hoặc comment bị xoá thì biến mất khỏi danh sách và `unread`; được mời lại thì thông báo cũ hiện lại.
+- Thông báo quá 90 ngày bị xoá (lúc khởi động, rồi mỗi giờ).
+
+```sql
+create table notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users on delete cascade,
+  document_id uuid not null references documents on delete cascade,
+  comment_id uuid references comments on delete cascade,
+  version_id uuid references document_versions on delete cascade,
+  kind text not null check (kind in ('mention', 'reply', 'thread', 'version')),
+  created_at timestamptz not null default now(), read_at timestamptz,
+  email_done_at timestamptz, email_after timestamptz not null default now(), email_tries smallint not null default 0,
+  check (num_nonnulls(comment_id, version_id) = 1), unique (comment_id, user_id)
+);
+```
 
 ### Tài liệu
 
@@ -185,8 +237,20 @@ Email trùng nhau trong một lần mời được gộp lại. Người đã l�
 - `mentionIds` của người không còn trong project bị bỏ qua.
 - Comment đã xoá không sửa được (404). Thread không còn comment nào chưa xoá thì bị xoá khỏi database.
 - Trả lời thread đã resolve thì mở lại trong cùng transaction.
-- Email thông báo gửi nền sau khi commit. Lỗi chỉ ghi log. Tắt server thì chờ email đang gửi.
-- Link trong email: `<APP_ORIGIN>/p/{projectId}/d/{docId}?thread={threadId}`.
+- Thông báo trong app ghi cùng transaction với comment (xem mục Thông báo). Email gửi riêng, theo cơ chế bên dưới.
+- Link trong email: `<APP_ORIGIN>/p/{projectId}/d/{docId}?thread={threadId}` (version mới: `?v={number}`).
+
+### Gửi email thông báo
+
+- Email gộp theo nhóm `(user_id, document_id)` còn `email_done_at is null`. Nhóm đến hạn khi `max(email_after) <= now() - NOTIFY_DELAY` hoặc `min(email_after) <= now() - 5*NOTIFY_DELAY`.
+- Nhận việc trước, gửi sau: `update ... set email_done_at=now(), email_tries=email_tries+1 where ... and email_done_at is null returning id`, rồi mới gửi. Không giữ transaction lúc gọi SMTP và không gửi trùng, kể cả khi hai bản chạy chồng nhau lúc deploy. Đổi lại, process chết cứng giữa lúc gửi thì mất email của nhóm đó; thông báo trong hộp vẫn còn.
+- Nội dung đọc lại sau khi nhận việc, chỉ lấy dòng chưa đọc, người nhận còn bật email (`memberships.email_enabled`), còn là thành viên và comment chưa xoá; không còn gì thì không gửi. Một mục: email như một comment (tiêu đề, đoạn trích, nội dung, link). Nhiều mục: tiêu đề `N thông báo mới trong "Tài liệu"`, mỗi mục có link riêng, tối đa 20 mục rồi ghi "và N thông báo khác".
+- Gửi lỗi và `email_tries < 5`: trả lại hàng chờ với `email_after = now() + NOTIFY_DELAY * 2^email_tries`. Đủ 5 lần thì bỏ, chỉ ghi log số lượng, không kèm nội dung. Việc trả lại chạy với `context.WithoutCancel`.
+- `Run` gửi mỗi `NOTIFY_DELAY/2` và dọn thông báo cũ lúc khởi động rồi mỗi giờ; chỉ chạy khi `NotifyDelay > 0`. `Flush` (gọi trong `App.Close` khi tắt server) gửi mọi nhóm đang chờ, bỏ qua thời gian chờ, mỗi nhóm thử một lần. Một mutex bao lượt gửi nên `Flush` chờ lượt đang chạy.
+
+### Thứ tự khoá
+
+Project trước mọi khoá khác. `projects.Touch` là câu lệnh **đầu tiên** của transaction trong `CreateThread`, `Reply`, `comment.Edit`, `comment.Delete`, `AddVersion`, `document.Create` và `document.Delete`; xoá tài khoản khoá các project của người dùng trước (theo id), rồi mới khoá `users`. Người được nhắc cũng được lọc **sau** khoá này, nên ai vừa bị xoá thì chỉ mất lượt nhắc, comment vẫn được lưu. Hệ quả: gửi lại comment cùng ID cũng cập nhật `projects.updated_at`. Nhận lời mời đúng lúc người mời hoặc người nhận xoá tài khoản vẫn có thể deadlock; PostgreSQL huỷ một bên, trả 500, thử lại được, không hỏng dữ liệu.
 
 ## 6. Render
 

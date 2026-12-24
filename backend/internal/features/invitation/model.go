@@ -33,3 +33,12 @@ type Result struct {
 	Email  string `json:"email"`
 	Status string `json:"status"` // sent, invalid, already_member, send_failed
 }
+
+// MyInvitation là lời mời đang chờ gửi tới email của người đang đăng nhập.
+type MyInvitation struct {
+	ID          uuid.UUID   `json:"id"`
+	ProjectName string      `json:"projectName"`
+	InviterName *string     `json:"inviterName"`
+	Role        member.Role `json:"role"`
+	ExpiresAt   time.Time   `json:"expiresAt"`
+}

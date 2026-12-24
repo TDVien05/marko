@@ -36,7 +36,7 @@ export function TermsPage() {
       </Section>
 
       <Section title="6. Ngừng sử dụng và thay đổi">
-        <p>Bạn có thể ngừng dùng Marko bất cứ lúc nào và yêu cầu xóa tài khoản qua <ContactLink />. Marko có thể thay đổi dịch vụ hoặc các điều khoản này. Bản mới được đăng tại đây kèm ngày cập nhật.</p>
+        <p>Bạn có thể ngừng dùng Marko bất cứ lúc nào và tự xóa tài khoản ở trang Tài khoản trong Marko. Marko có thể thay đổi dịch vụ hoặc các điều khoản này. Bản mới được đăng tại đây kèm ngày cập nhật.</p>
       </Section>
 
       <Section title="7. Quyền riêng tư và liên hệ">

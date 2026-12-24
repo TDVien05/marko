@@ -110,3 +110,42 @@ func (Repository) Filter(ctx context.Context, q db.DBTX, projectID uuid.UUID, id
 	}
 	return out, rows.Err()
 }
+
+// LockProjectsOf khoá mọi project của user theo thứ tự id (cùng thứ tự khoá "project trước" ở mọi nơi).
+func (Repository) LockProjectsOf(ctx context.Context, q db.DBTX, userID uuid.UUID) error {
+	rows, err := q.Query(ctx, `select p.id from projects p join memberships m on m.project_id=p.id
+		where m.user_id=$1 order by p.id for update of p`, userID)
+	if err != nil {
+		return err
+	}
+	rows.Close()
+	return rows.Err()
+}
+
+// SoleAdmin trả về các project mà user là admin duy nhất: blocking nếu còn thành viên khác, deleting nếu chỉ có mình user.
+func (Repository) SoleAdmin(ctx context.Context, q db.DBTX, userID uuid.UUID) (blocking, deleting []ProjectRef, err error) {
+	rows, err := q.Query(ctx, `select p.id, p.name,
+			exists(select 1 from memberships o where o.project_id=p.id and o.user_id<>$1)
+		from memberships m join projects p on p.id=m.project_id
+		where m.user_id=$1 and m.role='admin'
+			and not exists(select 1 from memberships a where a.project_id=p.id and a.role='admin' and a.user_id<>$1)
+		order by lower(p.name), p.id`, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	blocking, deleting = []ProjectRef{}, []ProjectRef{}
+	for rows.Next() {
+		var r ProjectRef
+		var others bool
+		if err := rows.Scan(&r.ID, &r.Name, &others); err != nil {
+			return nil, nil, err
+		}
+		if others {
+			blocking = append(blocking, r)
+		} else {
+			deleting = append(deleting, r)
+		}
+	}
+	return blocking, deleting, rows.Err()
+}

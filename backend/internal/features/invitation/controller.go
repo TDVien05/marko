@@ -20,6 +20,8 @@ func (c *Controller) Register(mux *http.ServeMux, required, optional httpx.Middl
 	mux.Handle("DELETE /api/invitations/{id}", h(c.revoke))
 	mux.Handle("POST /api/invitations/preview", optional(httpx.HandlerFunc(c.preview)))
 	mux.Handle("POST /api/invitations/accept", h(c.accept))
+	mux.Handle("GET /api/invitations", h(c.mine))
+	mux.Handle("POST /api/invitations/{id}/accept", h(c.acceptByID))
 }
 
 func (c *Controller) list(w http.ResponseWriter, r *http.Request) error {
@@ -111,6 +113,28 @@ func (c *Controller) accept(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	pid, err := c.svc.Accept(r.Context(), httpx.Actor(r), body.Token)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, 200, map[string]any{"projectId": pid})
+	return nil
+}
+
+func (c *Controller) mine(w http.ResponseWriter, r *http.Request) error {
+	out, err := c.svc.ListMine(r.Context(), httpx.Actor(r))
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, 200, out)
+	return nil
+}
+
+func (c *Controller) acceptByID(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	pid, err := c.svc.AcceptByID(r.Context(), httpx.Actor(r), id)
 	if err != nil {
 		return err
 	}

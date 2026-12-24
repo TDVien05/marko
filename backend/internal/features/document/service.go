@@ -15,6 +15,7 @@ import (
 
 	"marko/internal/features/document/render"
 	"marko/internal/features/member"
+	"marko/internal/features/notification"
 	"marko/internal/features/project"
 	"marko/internal/platform/db"
 	"marko/internal/platform/httpx"
@@ -28,12 +29,13 @@ type Service struct {
 	repo     Repository
 	members  *member.Service
 	projects *project.Service
+	notifier *notification.Service
 	renderer *render.Renderer
 	limiter  *ratelimit.Limiter
 }
 
-func NewService(pool *pgxpool.Pool, members *member.Service, projects *project.Service, r *render.Renderer, lim *ratelimit.Limiter) *Service {
-	return &Service{pool: pool, members: members, projects: projects, renderer: r, limiter: lim}
+func NewService(pool *pgxpool.Pool, members *member.Service, projects *project.Service, notifier *notification.Service, r *render.Renderer, lim *ratelimit.Limiter) *Service {
+	return &Service{pool: pool, members: members, projects: projects, notifier: notifier, renderer: r, limiter: lim}
 }
 
 func formatOf(filename string) string {
@@ -142,13 +144,14 @@ func (s *Service) Create(ctx context.Context, actor, pid uuid.UUID, filename str
 	}
 	docID := uuid.New()
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		// Khoá project trước mọi khoá khác (cùng thứ tự với comment và xoá tài khoản).
+		if err := s.projects.Touch(ctx, tx, pid); err != nil {
+			return err
+		}
 		if err := s.repo.InsertDoc(ctx, tx, docID, pid, p.title, p.format, actor); err != nil {
 			return err
 		}
-		if err := s.repo.InsertVersion(ctx, tx, uuid.New(), docID, 1, p.filename, p.content, actor); err != nil {
-			return err
-		}
-		return s.projects.Touch(ctx, tx, pid)
+		return s.repo.InsertVersion(ctx, tx, uuid.New(), docID, 1, p.filename, p.content, actor)
 	})
 	if err != nil {
 		return UploadResult{}, err
@@ -224,10 +227,10 @@ func (s *Service) Delete(ctx context.Context, actor, docID uuid.UUID) error {
 		return err
 	}
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.repo.Delete(ctx, tx, docID); err != nil {
+		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem Create
 			return err
 		}
-		return s.projects.Touch(ctx, tx, pid)
+		return s.repo.Delete(ctx, tx, docID)
 	})
 }
 
@@ -245,6 +248,9 @@ func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, filena
 	}
 	vid := uuid.New()
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem Create
+			return err
+		}
 		// Khoá dòng documents trước khi cấp số version: hai upload đồng thời nhận số liên tiếp.
 		format, found, err := s.repo.LockDoc(ctx, tx, docID)
 		if err != nil {
@@ -263,10 +269,10 @@ func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, filena
 		if err := s.repo.InsertVersion(ctx, tx, vid, docID, n, p.filename, p.content, actor); err != nil {
 			return err
 		}
-		if err := s.repo.TouchDoc(ctx, tx, docID); err != nil {
+		if err := s.notifier.RecordVersion(ctx, tx, vid); err != nil {
 			return err
 		}
-		return s.projects.Touch(ctx, tx, pid)
+		return s.repo.TouchDoc(ctx, tx, docID)
 	})
 	if err != nil {
 		return VersionResult{}, err

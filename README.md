@@ -60,6 +60,7 @@ docker compose logs -f api
 | `MAIL_FROM` | `Marko <no-reply@localhost>` | |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | trống | trống thì ẩn nút đăng nhập Google |
 | `STATIC_DIR` | trống | production: thư mục frontend đã build. Có giá trị thì backend phục vụ luôn SPA |
+| `NOTIFY_DELAY` | `2m` (Compose dev: `1s`) | thời gian gộp email thông báo: nhiều comment trong khoảng này thành một email. Dạng `time.ParseDuration`, tối thiểu `1s` |
 | `TRUST_PROXY` | `false` | xem bên dưới |
 
 **`TRUST_PROXY`**: mặc định IP client lấy từ `RemoteAddr`. Chỉ đặt `true` khi app nằm sau reverse proxy tin cậy luôn ghi đè `X-Real-IP` (Railway làm sẵn việc này); nếu không, ai cũng giả được IP để né giới hạn tần suất. Khi bật, giới hạn đăng nhập còn dùng header `X-Vercel-Forwarded-For` (IP người dùng do Vercel ghi) nếu hợp lệ. Người gọi thẳng `api.` giả được header này nên bị chặn ở 600 lần/giờ mỗi IP kết nối thay vì 30.
@@ -81,7 +82,8 @@ docker run -d --name marko -p 8080:8080 \
 
 - Migration chạy tự động khi khởi động.
 - Image chạy bằng user không phải root. Đặt TLS (https) ở reverse proxy phía trước và đặt `APP_ORIGIN` đúng địa chỉ công khai.
-- Tắt server (SIGTERM) sẽ chờ các email thông báo đang gửi rồi mới thoát.
+- Tắt server (SIGTERM) sẽ chờ các email đang gửi và xả hết hàng chờ email thông báo (bỏ qua thời gian gộp) rồi mới thoát.
+- Hàng chờ email thông báo nằm trong database và dùng cơ chế nhận việc rồi mới gửi, nên hai bản chạy chồng nhau lúc deploy không gửi trùng. Bộ đếm giới hạn tần suất thì vẫn nằm trong bộ nhớ, nên vẫn chỉ chạy một instance.
 
 ### Railway
 

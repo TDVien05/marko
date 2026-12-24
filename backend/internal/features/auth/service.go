@@ -3,16 +3,22 @@ package auth
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"marko/internal/features/invitation"
+	"marko/internal/features/member"
+	"marko/internal/features/project"
 	"marko/internal/platform/bg"
 	"marko/internal/platform/config"
 	"marko/internal/platform/db"
@@ -36,10 +42,15 @@ type Service struct {
 	bg      *bg.Runner
 	limiter *ratelimit.Limiter
 	google  atomic.Pointer[oidc.Provider]
+
+	members  *member.Service
+	projects *project.Service
+	invites  *invitation.Service
 }
 
-func NewService(pool *pgxpool.Pool, cfg config.Config, mailer mail.Mailer, runner *bg.Runner, lim *ratelimit.Limiter) *Service {
-	return &Service{pool: pool, cfg: cfg, mailer: mailer, bg: runner, limiter: lim}
+func NewService(pool *pgxpool.Pool, cfg config.Config, mailer mail.Mailer, runner *bg.Runner, lim *ratelimit.Limiter,
+	members *member.Service, projects *project.Service, invites *invitation.Service) *Service {
+	return &Service{pool: pool, cfg: cfg, mailer: mailer, bg: runner, limiter: lim, members: members, projects: projects, invites: invites}
 }
 
 // SafeNext chỉ nhận đường dẫn nội bộ: một "/" đầu, không có "//", "\" hay ký tự điều khiển.
@@ -205,4 +216,75 @@ func (s *Service) RunCleanup(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// UpdateName đổi tên hiển thị (AUTH-7). Tên cũ trong comment đã gõ không bị sửa.
+func (s *Service) UpdateName(ctx context.Context, id uuid.UUID, raw string) (*User, error) {
+	name, err := cleanName(raw)
+	if err != nil {
+		return nil, err
+	}
+	if name == "" {
+		return nil, httpx.Invalid("Tên hiển thị không được để trống.")
+	}
+	u, err := s.repo.SetName(ctx, s.pool, id, name)
+	if err == nil && u == nil {
+		err = httpx.Unauthenticated()
+	}
+	return u, err
+}
+
+// Deletion cho xem trước tác động của việc xoá tài khoản (chỉ đọc, không khoá).
+func (s *Service) Deletion(ctx context.Context, id uuid.UUID) (AccountDeletion, error) {
+	blocking, deleting, err := s.members.SoleAdmin(ctx, s.pool, id)
+	return AccountDeletion{Blocking: blocking, Deleting: deleting}, err
+}
+
+// DeleteAccount xoá tài khoản (AUTH-6) trong một transaction, theo thứ tự khoá: project (theo id) rồi user.
+// deletingIds là danh sách project sẽ bị xoá theo mà người dùng đã thấy cảnh báo; server có thêm project nào khác thì 409.
+func (s *Service) DeleteAccount(ctx context.Context, p httpx.Principal, confirmEmail string, deletingIDs []uuid.UUID) error {
+	if e, ok := mail.Normalize(confirmEmail); !ok || e != p.Email {
+		return httpx.Invalid("Email xác nhận không khớp với tài khoản.")
+	}
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.members.LockProjectsOf(ctx, tx, p.ID); err != nil {
+			return err
+		}
+		email, ok, err := s.repo.LockUser(ctx, tx, p.ID) // chặn tạo project hoặc nhận lời mời ở tab khác
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return httpx.Unauthenticated()
+		}
+		// Câu lệnh riêng sau khi khoá: đọc dữ liệu mới nhất.
+		blocking, deleting, err := s.members.SoleAdmin(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		if len(blocking) > 0 {
+			names := make([]string, len(blocking))
+			for i, b := range blocking {
+				names[i] = "\"" + b.Name + "\""
+			}
+			return httpx.Conflict("LAST_ADMIN", "Bạn là admin duy nhất của "+strings.Join(names, ", ")+". Hãy chuyển quyền admin cho người khác trước khi xoá tài khoản.")
+		}
+		purge := make([]uuid.UUID, len(deleting))
+		for i, d := range deleting {
+			if !slices.Contains(deletingIDs, d.ID) {
+				return httpx.Conflict("CONFLICT", "Danh sách project bị xoá theo đã thay đổi. Hãy xem lại rồi thử lại.")
+			}
+			purge[i] = d.ID
+		}
+		if err := s.projects.Purge(ctx, tx, purge); err != nil {
+			return err
+		}
+		if err := s.invites.DeleteByEmail(ctx, tx, email); err != nil {
+			return err
+		}
+		if err := s.repo.DeleteLoginTokensByEmail(ctx, tx, email); err != nil {
+			return err
+		}
+		return s.repo.DeleteUser(ctx, tx, p.ID) // session, membership, mention, thông báo cascade; author_id thành null
+	})
 }

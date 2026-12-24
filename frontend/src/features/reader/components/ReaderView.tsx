@@ -16,12 +16,15 @@ import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { SkipLink } from "@/components/SkipLink"
 import { UserMenu } from "@/components/UserMenu"
+import { useMarkRead, useNotifications } from "@/features/notifications/api"
+import { NotificationBell } from "@/features/notifications/components/NotificationBell"
 import { useCreateThread } from "@/features/comments/api"
 import { activeMentionIds, clearDraft, NEW_SLOT, newDraft } from "@/features/comments/lib/drafts"
 import { useDraft } from "@/features/comments/useDraft"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { errorMessage } from "@/lib/api"
 import { randomId } from "@/lib/format"
+import { idsToRead } from "@/lib/notifications"
 import type { Anchor, DocDetail, Member, Project, ThreadsResponse, User } from "@/lib/types"
 import { DRAFT_ID } from "@/viewer/protocol"
 import { useViewerBridge, type AnchorItem } from "../useViewerBridge"
@@ -38,12 +41,13 @@ type Props = {
   members: Member[]
   threadsQ: UseQueryResult<ThreadsResponse>
   threadParam: string | null
+  threadNonce: string
   onThreadParam: (id: string) => void
   onVersionChange: (n: number | null) => void
   onReload: () => Promise<void>
 }
 
-export function ReaderView({ project, doc, pin, me, members, threadsQ, threadParam, onThreadParam, onVersionChange, onReload }: Props) {
+export function ReaderView({ project, doc, pin, me, members, threadsQ, threadParam, threadNonce, onThreadParam, onVersionChange, onReload }: Props) {
   const isDesktop = useMediaQuery("(min-width: 1024px)")
   const isAdmin = project.role === "admin"
   const [tab, setTab] = useState<PanelTab>("open")
@@ -56,7 +60,11 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
   const [frameSlow, setFrameSlow] = useState(false)
   const [tick, setTick] = useState(0)
   const [frameKey, setFrameKey] = useState(0)
+  const [readId, setReadId] = useState<string | null>(null)
   const handledThread = useRef<string | null>(null)
+  const notiQ = useNotifications()
+  const { mutate: markRead } = useMarkRead()
+  const sentRead = useRef(new Set<string>())
 
   const newApi = useDraft(me.id, doc.id, NEW_SLOT)
   const draft = pin.readOnly ? null : newApi.draft
@@ -89,7 +97,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     if (!t) return
     setActiveId(id)
     setTab(t.resolvedAt ? "resolved" : "open")
-    handledThread.current = id
+    handledThread.current = `${id}:`
     onThreadParam(id)
     if (focusDoc && t.anchor) {
       setPendingFocus({ id, n: Date.now() })
@@ -138,17 +146,33 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
 
   // ?thread=id: mở đúng tab, chọn thread, cuộn tài liệu tới đoạn.
   useEffect(() => {
-    if (!threadParam || handledThread.current === threadParam || !allThreads) return
-    handledThread.current = threadParam
+    const key = `${threadParam}:${threadNonce}`
+    if (!threadParam || handledThread.current === key || !allThreads) return
     const t = allThreads.find((x) => x.id === threadParam)
-    if (!t) { setMissing({ reason: "gone" }); return }
+    if (!t) {
+      // Thông báo có thể đến trước lần poll thread: chờ lần tải xong rồi mới báo không thấy.
+      if (!threadsQ.isFetching) setMissing({ reason: "gone" })
+      return
+    }
+    handledThread.current = key
     if (pin.readOnly && t.versionNumber !== pin.number) { setMissing({ reason: "version", versionNumber: t.versionNumber }); return }
     setMissing(null)
     setActiveId(t.id)
+    setReadId(t.id)
     setTab(t.resolvedAt ? "resolved" : "open")
     if (!isDesktop) setSheetOpen(true)
     if (t.anchor) setPendingFocus({ id: t.id, n: Date.now() })
-  }, [threadParam, allThreads, pin, isDesktop])
+  }, [threadParam, threadNonce, allThreads, threadsQ.isFetching, pin, isDesktop])
+
+  // Đánh dấu đã đọc: thread đang mở từ URL hoặc panel, và version đã xem. Không đặt trong message của iframe.
+  const toRead = useMemo(() => idsToRead(notiQ.data?.items ?? [], doc.id, readId, pin.number), [notiQ.data, doc.id, readId, pin.number])
+  useEffect(() => {
+    const ids = toRead.filter((id) => !sentRead.current.has(id)).slice(0, 50)
+    if (ids.length === 0) return
+    ids.forEach((id) => sentRead.current.add(id))
+    // Lỗi thì bỏ khỏi tập đã gửi để lần poll sau thử lại, không gọi lặp ngay.
+    markRead({ ids }, { onError: () => ids.forEach((id) => sentRead.current.delete(id)) })
+  }, [toRead, markRead])
 
   useEffect(() => {
     if (!pendingFocus || !bridge.ready) return
@@ -187,7 +211,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
       setNewNotice(null)
       setTab("open")
       setActiveId(t.id)
-      handledThread.current = t.id
+      handledThread.current = `${t.id}:`
       onThreadParam(t.id)
       toast.success("Đã gửi comment")
     }).catch(() => { /* lỗi hiện ở composer */ })
@@ -195,7 +219,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
 
   const panel = (
     <ThreadPanel threads={threads} positions={bridge.positions} tab={tab} onTab={setTab} activeId={activeId}
-      onSelect={(id) => selectThread(id, true)} projectId={project.id} docId={doc.id} meId={me.id} isAdmin={isAdmin}
+      onSelect={(id) => { selectThread(id, true); setReadId(id) }} projectId={project.id} docId={doc.id} meId={me.id} isAdmin={isAdmin}
       readOnly={pin.readOnly} members={members.filter((m) => m.id !== me.id)} viewedVersion={pin.number}
       newDraft={draft} onStartWholeDoc={() => startComment(null)}
       onNewChange={(text, mentions) => newApi.setDraft(draft ? { ...draft, text, mentions } : null)}
@@ -259,6 +283,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
             <h1 className="truncate text-sm font-medium sm:text-base">{doc.title}</h1>
           </div>
           <ButtonGroup className="hidden lg:flex">{versionSelect}{download}</ButtonGroup>
+          <NotificationBell />
           <UserMenu />
         </div>
         <Separator />

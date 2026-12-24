@@ -82,3 +82,33 @@ func (Repository) Cleanup(ctx context.Context, q db.DBTX) error {
 	_, err := q.Exec(ctx, `delete from login_tokens where expires_at < now()`)
 	return err
 }
+
+// SetName đổi tên hiển thị; nil nếu user không còn.
+func (Repository) SetName(ctx context.Context, q db.DBTX, id uuid.UUID, name string) (*User, error) {
+	var u User
+	err := q.QueryRow(ctx, `update users set name=$2 where id=$1 returning id,email,name,avatar_url`, id, name).
+		Scan(&u.ID, &u.Email, &u.Name, &u.AvatarURL)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &u, err
+}
+
+// LockUser khoá dòng user và trả về email; ok=false nếu user không còn.
+func (Repository) LockUser(ctx context.Context, q db.DBTX, id uuid.UUID) (email string, ok bool, err error) {
+	err = q.QueryRow(ctx, `select email from users where id=$1 for update`, id).Scan(&email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return email, err == nil, err
+}
+
+func (Repository) DeleteLoginTokensByEmail(ctx context.Context, q db.DBTX, email string) error {
+	_, err := q.Exec(ctx, `delete from login_tokens where email=$1`, email)
+	return err
+}
+
+func (Repository) DeleteUser(ctx context.Context, q db.DBTX, id uuid.UUID) error {
+	_, err := q.Exec(ctx, `delete from users where id=$1`, id)
+	return err
+}

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react"
-import { useParams, useSearchParams } from "react-router-dom"
+import { useLocation, useParams, useSearchParams } from "react-router-dom"
 import { ErrorState, LoadingState, NotFoundState, QueryError } from "@/components/states"
 import { useDocument } from "@/features/documents/api"
 import { useThreads } from "@/features/comments/api"
@@ -12,6 +12,9 @@ import { ReaderView, type Pin } from "../components/ReaderView"
 export function ReaderPage() {
   const { projectId = "", docId = "" } = useParams()
   const [sp, setSp] = useSearchParams()
+  const loc = useLocation()
+  // Bấm lại đúng thread đang có trên URL từ chuông: key của location đổi nên ReaderView mở lại thread.
+  const threadNonce = (loc.state as { fromNotification?: boolean } | null)?.fromNotification ? loc.key : ""
   const me = useMe().data
   const docQ = useDocument(docId)
   const projQ = useProject(projectId)
@@ -26,7 +29,8 @@ export function ReaderPage() {
   if (docQ.data && pin?.key !== pinKey && pinMissing !== pinKey) {
     const versions = docQ.data.versions
     const wanted = vRaw ? versions.find((v) => String(v.number) === vRaw) : versions[0]
-    if (!wanted) setPinMissing(pinKey)
+    // Đang tải lại (vd bấm thông báo version mới khi đang đọc bản cũ): chờ xong mới kết luận là không có.
+    if (!wanted) { if (!docQ.isFetching) setPinMissing(pinKey) }
     else setPin({ key: pinKey, versionId: wanted.id, number: wanted.number, readOnly: wanted.number < docQ.data.latestVersion })
   }
 
@@ -62,6 +66,6 @@ export function ReaderPage() {
 
   return (
     <ReaderView key={pin.versionId} project={projQ.data} doc={docQ.data} pin={pin} me={me} members={membersQ.data}
-      threadsQ={threadsQ} threadParam={sp.get("thread")} onThreadParam={onThreadParam} onVersionChange={onVersionChange} onReload={onReload} />
+      threadsQ={threadsQ} threadParam={sp.get("thread")} threadNonce={threadNonce} onThreadParam={onThreadParam} onVersionChange={onVersionChange} onReload={onReload} />
   )
 }

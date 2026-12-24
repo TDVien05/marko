@@ -248,6 +248,11 @@ func TestLoggedInOnlyEndpoints(t *testing.T) {
 		{http.MethodGet, "/api/auth/me", nil, 200},
 		{http.MethodGet, "/api/projects", nil, 200},
 		{http.MethodPost, "/api/projects", map[string]string{"name": "Mới"}, 201},
+		{http.MethodPatch, "/api/auth/me", map[string]string{"name": "Tên mới"}, 200},
+		{http.MethodGet, "/api/auth/me/deletion", nil, 200},
+		{http.MethodGet, "/api/invitations", nil, 200},
+		{http.MethodGet, "/api/notifications", nil, 200},
+		{http.MethodPost, "/api/notifications/read", map[string][]string{"ids": {}}, 400},
 	}
 	for _, c := range cases {
 		if got := e.do(c.method, c.path, nil, c.body); got.status != 401 || got.code() != "UNAUTHENTICATED" {
@@ -256,6 +261,10 @@ func TestLoggedInOnlyEndpoints(t *testing.T) {
 		if got := e.do(c.method, c.path, u, c.body); got.status != c.want {
 			t.Errorf("%s %s đã đăng nhập: HTTP %d %s, muốn %d", c.method, c.path, got.status, got.body, c.want)
 		}
+	}
+	// Xoá tài khoản: khách bị 401; người đã đăng nhập thì để test riêng (account_test.go) vì xoá là không đảo ngược.
+	if got := e.do(http.MethodDelete, "/api/auth/me", nil, map[string]any{"confirmEmail": u.email, "deletingIds": []string{}}); got.status != 401 || got.code() != "UNAUTHENTICATED" {
+		t.Errorf("DELETE /api/auth/me khách: HTTP %d, muốn 401", got.status)
 	}
 }
 

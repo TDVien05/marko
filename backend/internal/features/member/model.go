@@ -41,3 +41,9 @@ type MemberInfo struct {
 	Role     Role      `json:"role"`
 	JoinedAt time.Time `json:"joinedAt"`
 }
+
+// ProjectRef là project rút gọn, dùng trong cảnh báo xoá tài khoản.
+type ProjectRef struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}

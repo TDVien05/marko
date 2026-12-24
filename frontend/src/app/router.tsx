@@ -2,6 +2,7 @@ import { createBrowserRouter, isRouteErrorResponse, useRouteError } from "react-
 import { AppShell } from "./AppShell"
 import { RequireAuth } from "./RequireAuth"
 import { ErrorState, NotFoundState } from "@/components/states"
+import { AccountPage } from "@/features/auth/pages/AccountPage"
 import { LoginPage } from "@/features/auth/pages/LoginPage"
 import { VerifyPage } from "@/features/auth/pages/VerifyPage"
 import { DocumentsPage } from "@/features/documents/pages/DocumentsPage"
@@ -42,6 +43,7 @@ export const router = createBrowserRouter([
             element: <AppShell />,
             children: [
               { path: "/", element: <ProjectsPage /> },
+              { path: "/account", element: <AccountPage /> },
               {
                 path: "/p/:projectId",
                 element: <ProjectLayout />,

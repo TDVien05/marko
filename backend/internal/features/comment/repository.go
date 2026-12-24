@@ -287,13 +287,3 @@ func (Repository) comments(ctx context.Context, q db.DBTX, where string, arg uui
 	}
 	return out, mrows.Err()
 }
-
-// Quote trả về đoạn trích của anchor ("" nếu thread cho cả tài liệu).
-func (Repository) Quote(ctx context.Context, q db.DBTX, threadID uuid.UUID) (string, error) {
-	var s *string
-	err := q.QueryRow(ctx, `select anchor->>'exact' from threads where id=$1`, threadID).Scan(&s)
-	if s == nil {
-		return "", err
-	}
-	return *s, err
-}

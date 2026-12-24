@@ -14,6 +14,7 @@ export function PrivacyPage() {
         <ul>
           <li><strong>Tài khoản:</strong> email, tên hiển thị và đường dẫn ảnh đại diện nếu bạn đăng nhập bằng Google. Marko không có mật khẩu.</li>
           <li><strong>Nội dung:</strong> project, tài liệu và các version bạn upload, comment, lượt nhắc tên, thời điểm tạo và sửa.</li>
+          <li><strong>Thông báo:</strong> ai đã nhắc bạn, trả lời hoặc upload version mới, trên tài liệu nào, cùng trạng thái bạn đã đọc hay chưa. Đoạn trích đầu comment được hiện lại trong thông báo và email.</li>
           <li><strong>Lời mời:</strong> email của người được mời, vai trò và người mời, kể cả khi người đó chưa có tài khoản.</li>
           <li><strong>Phiên đăng nhập:</strong> mã phiên và mã trong link đăng nhập, chỉ lưu dưới dạng đã băm.</li>
           <li><strong>Địa chỉ IP:</strong> dùng trong bộ nhớ tạm khoảng một giờ khi bạn yêu cầu link đăng nhập, để chống gửi quá nhiều. Marko không lưu IP vào database. Nhà cung cấp hạ tầng có thể ghi nhật ký kết nối riêng.</li>
@@ -48,18 +49,20 @@ export function PrivacyPage() {
 
       <Section title="5. Lưu trong bao lâu">
         <ul>
-          <li>Tài khoản được giữ cho đến khi bạn yêu cầu xóa.</li>
+          <li>Tài khoản được giữ cho đến khi bạn tự xóa ở trang Tài khoản.</li>
+          <li>Thông báo trong app được giữ 90 ngày.</li>
           <li>Tài liệu và comment được giữ cho đến khi bị xóa. Khi quản trị viên xóa tài liệu hoặc project, mọi version và comment bên trong cũng bị xóa.</li>
           <li>Khi bạn xóa một comment, nội dung của nó bị xóa khỏi database. Email thông báo đã gửi thì không thu hồi được.</li>
           <li>Khi bạn rời project, comment của bạn vẫn ở lại project đó.</li>
-          <li>Link đăng nhập hết hạn sau 15 phút, lời mời hết hạn sau 7 ngày. Email của lời mời được giữ cho đến khi lời mời bị thu hồi hoặc project bị xóa.</li>
+          <li>Link đăng nhập hết hạn sau 15 phút, lời mời hết hạn sau 7 ngày. Email của lời mời được giữ cho đến khi lời mời bị thu hồi, project bị xóa hoặc người nhận xóa tài khoản. Khi bạn xóa tài khoản, mọi lời mời gửi tới email của bạn cũng bị xóa.</li>
         </ul>
         <p>Bản sao lưu, nếu có, có thể còn giữ dữ liệu đã xóa thêm một thời gian.</p>
       </Section>
 
       <Section title="6. Quyền của bạn">
-        <p>Bạn có thể yêu cầu xem, sửa, nhận bản sao hoặc xóa dữ liệu cá nhân. Hãy gửi email từ địa chỉ bạn dùng với Marko tới <ContactLink />. Marko phản hồi trong vòng 30 ngày.</p>
-        <p>Khi tài khoản bị xóa, tên và email của bạn không còn gắn với các comment cũ. Nội dung comment vẫn còn trong project, trừ khi bạn yêu cầu xóa cả nội dung.</p>
+        <p>Bạn có thể tự đổi tên hiển thị và xóa tài khoản ở trang Tài khoản. Project chỉ có mình bạn là thành viên sẽ bị xóa theo, kèm mọi tài liệu và comment trong đó. Nếu bạn là admin duy nhất của project còn người khác, bạn cần cấp quyền admin cho người khác trước.</p>
+        <p>Muốn xem hoặc nhận bản sao dữ liệu, hãy gửi email từ địa chỉ bạn dùng với Marko tới <ContactLink />. Marko phản hồi trong vòng 30 ngày.</p>
+        <p>Khi tài khoản bị xóa, tên và email của bạn không còn gắn với các comment cũ. Nội dung comment vẫn còn trong project, trừ khi bạn yêu cầu xóa cả nội dung. Nếu người khác đã gõ tên bạn trong comment của họ, chữ đó vẫn còn.</p>
         <p>Bạn có thể tắt email thông báo trong phần cài đặt của từng project, và gỡ quyền của Marko tại trang <TextLink><a href="https://myaccount.google.com/connections">kết nối của tài khoản Google</a></TextLink>.</p>
       </Section>
 

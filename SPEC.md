@@ -72,7 +72,8 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | AUTH-3 | P0 | Email được chuẩn hoá (bỏ khoảng trắng, chữ thường) và là duy nhất. Hai cách đăng nhập cùng một email đã xác minh vào cùng một tài khoản |
 | AUTH-4 | P0 | Lần đầu đăng nhập bằng email, người dùng phải nhập tên hiển thị |
 | AUTH-5 | P0 | Đăng xuất. Session hết hạn sau 30 ngày không hoạt động |
-| AUTH-6 | P1 | Xoá tài khoản: xoá dữ liệu cá nhân, comment còn lại hiện tác giả là "Người dùng đã xoá" |
+| AUTH-6 | P1 | Tự xoá tài khoản ở trang Tài khoản: xoá dữ liệu cá nhân, comment còn lại hiện tác giả là "Người dùng đã xoá". Project mà mình là admin duy nhất và còn thành viên khác thì phải chuyển quyền trước; project chỉ có mình thì bị xoá theo, sau khi cảnh báo. Đã làm |
+| AUTH-7 | P1 | Đổi tên hiển thị (1 đến 100 ký tự) ở trang Tài khoản. Chữ `@Tên cũ` trong comment đã gõ không đổi theo. Đã làm |
 
 ### 4.2 Project
 
@@ -94,6 +95,7 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | INV-5 | P0 | Mở link chỉ hiện trang xác nhận. Người dùng phải bấm "Tham gia" thì mới vào project, vì bộ quét email có thể tự mở link |
 | INV-6 | P0 | Admin xem lời mời đang chờ, gửi lại (link cũ mất hiệu lực, tính lại hạn) hoặc thu hồi |
 | INV-7 | P0 | Mời lại email đang có lời mời chờ thì xử lý như gửi lại, không tạo bản ghi trùng |
+| INV-8 | P1 | Người được mời thấy lời mời đang chờ (còn hạn) ngay trong app, ở trang danh sách project, và tham gia được mà không cần mở link trong email. Đã làm |
 
 **Luồng nhận lời mời**
 
@@ -156,10 +158,11 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | ID | Ưu tiên | Yêu cầu |
 |---|---|---|
 | NOTI-1 | P0 | Gửi email khi: được @mention, có trả lời trong thread mình từng tham gia, hoặc có thread mới trên tài liệu mình đã upload |
-| NOTI-2 | P0 | Không gửi cho chính người thực hiện. Mỗi người nhận tối đa một email cho một comment, dù khớp nhiều điều kiện |
-| NOTI-3 | P0 | Email gồm người viết, tên tài liệu, đoạn trích, nội dung và link tới thread |
+| NOTI-2 | P0 | Không gửi cho chính người thực hiện. Mỗi người có tối đa một thông báo cho một comment, dù khớp nhiều điều kiện. Email gộp theo (người nhận, tài liệu): nhiều thông báo trong khoảng `NOTIFY_DELAY` thành một email, mỗi mục có link riêng |
+| NOTI-3 | P0 | Email một mục gồm người viết, tên tài liệu, đoạn trích, nội dung và link tới thread. Email gộp có tiêu đề "N thông báo mới trong tài liệu" và liệt kê tối đa 20 mục |
 | NOTI-4 | P0 | Mỗi người tắt được email của từng project. Email lời mời và đăng nhập không bị ảnh hưởng |
-| NOTI-5 | P1 | Hộp thông báo trong app và gộp nhiều comment vào một email |
+| NOTI-5 | P1 | Hộp thông báo trong app (chuông): thông báo mention, trả lời, thread mới và version mới, đánh dấu đã đọc từng cái hoặc tất cả. Đã làm |
+| NOTI-6 | P1 | Báo cho người đã comment trong tài liệu khi có version mới. Đã làm |
 
 ## 5. Màn hình
 
@@ -169,6 +172,7 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | `/` | Chưa đăng nhập: trang giới thiệu. Đã đăng nhập: danh sách project, nút tạo project |
 | `/privacy`, `/terms` | Chính sách quyền riêng tư, điều khoản. Xem được khi chưa đăng nhập |
 | `/invite/[token]` | Xác nhận lời mời |
+| `/account` | Đổi tên hiển thị, xoá tài khoản |
 | `/p/[projectId]` | Danh sách tài liệu, vùng upload (admin) |
 | `/p/[projectId]/members` | Thành viên, lời mời đang chờ. Member chỉ xem danh sách thành viên |
 | `/p/[projectId]/settings` | Tên, mô tả, xoá project (admin); tắt email, rời project (mọi người) |
@@ -391,12 +395,32 @@ create table comment_mentions (
   user_id     uuid not null references users on delete cascade,
   primary key (comment_id, user_id)
 );
+
+-- Thông báo trong app. Mỗi người tối đa một dòng cho một comment; email gộp theo (user_id, document_id).
+create table notifications (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references users on delete cascade,
+  document_id   uuid not null references documents on delete cascade,
+  comment_id    uuid references comments on delete cascade,
+  version_id    uuid references document_versions on delete cascade,
+  kind          text not null check (kind in ('mention', 'reply', 'thread', 'version')),
+  created_at    timestamptz not null default now(),
+  read_at       timestamptz,
+  email_done_at timestamptz,                        -- đã gửi, hoặc quyết định không gửi
+  email_after   timestamptz not null default now(), -- mốc tính thời gian chờ, lùi lại khi gửi lỗi
+  email_tries   smallint not null default 0,
+  check (num_nonnulls(comment_id, version_id) = 1),
+  unique (comment_id, user_id)
+);
 ```
 
 **Quy tắc cần transaction**
 
 - **Tạo project:** tạo `projects` và membership admin cùng lúc.
 - **Nhận lời mời:** khoá dòng lời mời, kiểm tra hạn và email, tạo membership, ghi `accepted_at`.
+- **Nhận lời mời trong app:** như trên nhưng tìm theo `id` và email của người đang đăng nhập.
+- **Thông báo:** ghi trong cùng transaction với comment hoặc version; mỗi người một dòng cho một comment.
+- **Xoá tài khoản:** khoá các project của mình (theo id) rồi khoá dòng user, tính lại project chỉ mình là admin, rồi xoá. Mọi transaction khác khoá project trước mọi thứ khác (`projects.Touch` là câu lệnh đầu).
 - **Đổi vai trò, xoá thành viên, rời project:** khoá dòng `projects` rồi mới đếm admin. Nếu không, hai admin rời cùng lúc sẽ để lại project không có admin.
 - **Upload version mới:** khoá dòng `documents` rồi lấy số version kế tiếp.
 - **Tạo thread:** tạo thread, comment đầu tiên và mention cùng lúc.
@@ -421,6 +445,13 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 | `POST /api/invitations/:id/resend` | Admin | Gửi lại |
 | `DELETE /api/invitations/:id` | Admin | Thu hồi |
 | `POST /api/invitations/accept` | Đúng email | Nhận lời mời, token nằm trong body |
+| `GET /api/invitations` | Đăng nhập | Lời mời đang chờ gửi tới email của tôi |
+| `POST /api/invitations/:id/accept` | Đúng email | Nhận lời mời trong app |
+| `PATCH /api/auth/me` | Đăng nhập | Đổi tên hiển thị |
+| `GET /api/auth/me/deletion` | Đăng nhập | Xem tác động của việc xoá tài khoản |
+| `DELETE /api/auth/me` | Đăng nhập | Xoá tài khoản |
+| `GET /api/notifications` | Đăng nhập | Hộp thông báo (50 mới nhất) và số chưa đọc |
+| `POST /api/notifications/read` | Đăng nhập | Đánh dấu đã đọc theo `ids` hoặc `upTo` |
 | `GET /api/projects/:id/documents` | Member | Danh sách tài liệu |
 | `POST /api/projects/:id/documents` | Admin | Upload **một** file. Client gọi một lần cho mỗi file |
 | `GET /api/documents/:id` | Member | Metadata và danh sách version |
@@ -475,7 +506,7 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Sao lưu | Database sao lưu hằng ngày, giữ 7 ngày, có thử khôi phục trước khi ra mắt |
 | Theo dõi | Ghi log lỗi server và lỗi gửi email. Không ghi nội dung tài liệu hay comment |
 
-**Gửi email lỗi** không được làm hỏng thao tác chính: comment vẫn được lưu và lỗi được ghi log. Với lời mời, admin thấy trạng thái lỗi và gửi lại được.
+**Gửi email lỗi** không được làm hỏng thao tác chính: comment vẫn được lưu, thông báo trong app vẫn còn và lỗi được ghi log (không kèm nội dung). Email thông báo gửi lại tối đa 5 lần với thời gian chờ tăng dần. Với lời mời, admin thấy trạng thái lỗi và gửi lại được.
 
 ## 11. Trường hợp biên
 
@@ -488,7 +519,10 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Tài liệu bị xoá khi đang đọc | Lần polling kế tiếp nhận `404` và hiện "Tài liệu không còn tồn tại" |
 | Người bị xoá khỏi project được mời lại | Tạo membership mới, comment cũ vẫn thuộc về họ |
 | Mention người vừa rời project | Bỏ mention, vẫn lưu comment |
-| Sửa comment để thêm mention | Chỉ gửi email cho người mới được mention |
+| Sửa comment để thêm mention | Chỉ báo người mới được mention (hộp thông báo và email); nếu người đó đã có thông báo cho comment này thì nó thành chưa đọc |
+| Rời project hoặc comment bị xoá | Thông báo tương ứng biến mất khỏi hộp thông báo, số chưa đọc và email. Được mời lại thì thông báo cũ hiện lại |
+| Hai admin cùng xoá tài khoản | Một người xoá được; người kia nhận lỗi nếu trở thành admin duy nhất của project còn thành viên khác, hoặc nhận yêu cầu xem lại danh sách project bị xoá theo |
+| Tắt server | Hàng chờ email thông báo được gửi hết trước khi thoát |
 | File không có nội dung hiển thị (Markdown rỗng sau sanitize, HTML không có chữ, ảnh hay script) | Từ chối upload và giải thích lý do |
 | HTML dựng nội dung bằng JavaScript | Hiển thị bình thường. Comment được tìm lại vị trí sau khi DOM thay đổi |
 | Đoạn được comment nằm trong tab đang ẩn | Thread vẫn có vị trí. Bấm vào thì báo đoạn này đang bị ẩn |

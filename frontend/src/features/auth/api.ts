@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ApiError, get, post } from "@/lib/api"
-import type { User } from "@/lib/types"
+import { ApiError, del, get, patch, post } from "@/lib/api"
+import type { AccountDeletion, User } from "@/lib/types"
 
 export const meKey = ["me"] as const
 
@@ -49,3 +49,23 @@ export function useLogout() {
     },
   })
 }
+
+export const accountDeletionKey = ["account-deletion"] as const
+
+export function useUpdateMe() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => patch<User>("/api/auth/me", { name }),
+    onSuccess: (u) => {
+      qc.setQueryData(meKey, u)
+      qc.invalidateQueries()
+    },
+  })
+}
+
+/** Không dùng cache: danh sách project bị xoá phải mới nhất lúc người dùng xác nhận. */
+export const useAccountDeletion = (enabled: boolean) =>
+  useQuery({ queryKey: accountDeletionKey, queryFn: () => get<AccountDeletion>("/api/auth/me/deletion"), enabled, staleTime: 0, gcTime: 0, retry: false })
+
+export const useDeleteAccount = () =>
+  useMutation({ mutationFn: (v: { confirmEmail: string; deletingIds: string[] }) => del("/api/auth/me", v) })

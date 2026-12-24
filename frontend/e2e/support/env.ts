@@ -14,7 +14,7 @@ export const SCREENS_DIR = join(OUT_DIR, "screens")
 export const FIXTURES_DIR = join(FRONTEND_DIR, "e2e", "fixtures")
 const STATE_FILE = join(OUT_DIR, "e2e-state.json")
 
-export type Who = "a" | "b" | "c"
+export type Who = "a" | "b" | "c" | "d"
 export type State = {
   runId: string
   users: Record<Who, { email: string; name: string }>
@@ -22,7 +22,7 @@ export type State = {
   projects: { id: string; name: string }[]
 }
 
-const NAMES: Record<Who, string> = { a: "An Thử Nghiệm", b: "Bình Thử Nghiệm", c: "Cường Thử Nghiệm" }
+const NAMES: Record<Who, string> = { a: "An Thử Nghiệm", b: "Bình Thử Nghiệm", c: "Cường Thử Nghiệm", d: "Dũng Thử Nghiệm" }
 
 export function createState(): State {
   const runId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
@@ -33,6 +33,7 @@ export function createState(): State {
       a: { email: mail("a"), name: NAMES.a },
       b: { email: mail("b"), name: NAMES.b },
       c: { email: mail("c"), name: NAMES.c },
+      d: { email: mail("d"), name: NAMES.d },
     },
     projects: [],
   }

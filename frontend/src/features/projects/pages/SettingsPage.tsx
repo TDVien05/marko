@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useState, type FormEvent } from "react"
 import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { SettingsRow as Row } from "@/components/SettingsRow"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
@@ -27,19 +28,6 @@ export function SettingsPage() {
       <LeaveSection project={project} />
       {isAdmin && <DeleteSection project={project} />}
     </div>
-  )
-}
-
-/** Một mục cài đặt: tên và giải thích bên trái, phần thao tác bên phải. */
-function Row({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="grid gap-4 py-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] md:gap-12">
-      <div>
-        <h2 id={id} className="text-lg font-medium">{title}</h2>
-        {description && <p className="mt-1 max-w-[44ch] text-sm leading-6 text-muted-foreground">{description}</p>}
-      </div>
-      <div className="min-w-0">{children}</div>
-    </section>
   )
 }
 
@@ -79,8 +67,8 @@ function NotificationSwitch({ project }: { project: Project }) {
     <Row id="noti-h" title="Thông báo" description="Chỉ áp dụng cho bạn, trong project này.">
         <Field orientation="horizontal">
           <FieldContent>
-            <FieldLabel htmlFor="email-switch">Gửi email về comment trong project này</FieldLabel>
-            <FieldDescription id="email-switch-d">Khi bạn được @mention, có trả lời trong thread bạn tham gia, hoặc có thread mới trên tài liệu bạn upload. Email đăng nhập và lời mời không bị ảnh hưởng.</FieldDescription>
+            <FieldLabel htmlFor="email-switch">Gửi email về hoạt động trong project này</FieldLabel>
+            <FieldDescription id="email-switch-d">Khi bạn được @mention, có trả lời trong thread bạn tham gia, có thread mới trên tài liệu bạn upload, hoặc có version mới trên tài liệu bạn đã comment. Email gộp theo tài liệu và gửi sau vài phút. Chuông trong app luôn bật. Email đăng nhập và lời mời không bị ảnh hưởng.</FieldDescription>
           </FieldContent>
           <Switch id="email-switch" aria-describedby="email-switch-d" checked={project.emailEnabled} disabled={set.isPending}
             onCheckedChange={(v) => set.mutate(v, {

@@ -3,6 +3,7 @@ import { ChevronRight, FolderPlus, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item"
 import { EmptyState, LoadingState, QueryError } from "@/components/states"
+import { MyInvitations } from "@/features/invitations/components/MyInvitations"
 import { formatRelative } from "@/lib/format"
 import { CreateProjectDialog } from "../components/CreateProjectDialog"
 import { useProjects } from "../api"
@@ -21,11 +22,12 @@ export function ProjectsPage() {
         <h1 className="text-[1.75rem] leading-9 font-medium">Project</h1>
         {q.data && q.data.length > 0 && create}
       </div>
+      <MyInvitations />
       <div className="mt-6">
         {q.isPending ? <LoadingState label="Đang tải danh sách project…" />
           : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} />
           : q.data.length === 0 ? (
-            <EmptyState title="Bạn chưa có project nào" description="Tạo project đầu tiên, upload tài liệu rồi mời người cùng đọc và góp ý. Nếu bạn được mời, hãy mở link trong email." action={
+            <EmptyState title="Bạn chưa có project nào" description="Tạo project đầu tiên, upload tài liệu rồi mời người cùng đọc và góp ý. Lời mời gửi tới email của bạn sẽ hiện ngay phía trên." action={
               <CreateProjectDialog><Button><FolderPlus aria-hidden /> Tạo project</Button></CreateProjectDialog>
             } />
           ) : (

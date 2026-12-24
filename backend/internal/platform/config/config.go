@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -23,6 +24,9 @@ type Config struct {
 	GoogleClientID     string
 	GoogleClientSecret string
 	StaticDir          string
+	// NotifyDelay: thời gian gộp email thông báo (NOTIFY_DELAY, mặc định 2m, tối thiểu 1s).
+	// 0 (chỉ gặp trong test) tắt vòng gửi nền; email chỉ đi khi App.Close.
+	NotifyDelay time.Duration
 	// TrustProxy: chỉ đặt true khi có reverse proxy tin cậy luôn ghi đè X-Real-IP.
 	// Khi true, X-Vercel-Forwarded-For (nếu hợp lệ) cũng được dùng làm IP người dùng cho giới hạn đăng nhập,
 	// nhưng người gọi thẳng backend giả được nó nên vẫn có trần theo IP kết nối.
@@ -56,6 +60,10 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("SMTP_PORT không hợp lệ: %w", err)
 	}
 	c.SMTPPort = port
+	c.NotifyDelay, err = time.ParseDuration(env("NOTIFY_DELAY", "2m"))
+	if err != nil || c.NotifyDelay < time.Second {
+		return c, errors.New("NOTIFY_DELAY phải là khoảng thời gian từ 1s trở lên, ví dụ 2m")
+	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("thiếu DATABASE_URL")
 	}
