@@ -1,6 +1,6 @@
 # Sửa trực quan và đề xuất sửa: spec và kế hoạch
 
-- **Trạng thái:** đã duyệt hướng làm. Bước 1 (thử nghiệm) xong, trừ gõ tiếng Việt trên máy thật. Bước 2 (backend) xong. Bước 3 (sửa Markdown) xong phần code, còn chờ gõ thử tiếng Việt trên máy thật.
+- **Trạng thái:** đã duyệt hướng làm. Bước 1 (thử nghiệm) xong, trừ gõ tiếng Việt trên máy thật. Bước 2 (backend) xong. Bước 3 (sửa Markdown) xong phần code, còn chờ gõ thử tiếng Việt trên máy thật. Bước 5 xong phần sửa HTML tại chỗ, chưa có đề xuất trên HTML.
 - **Ngày:** 2026-12-25
 - Bổ sung cho [SPEC.md](../SPEC.md) và [ARCHITECTURE.md](ARCHITECTURE.md). Mục 11 liệt kê chỗ phải sửa trong hai file đó khi duyệt.
 
@@ -160,9 +160,12 @@ File HTML có CSS và script riêng nên phải sửa trong iframe cách ly:
 - Phần còn lại của file, gồm CSS và script, giữ nguyên từng ký tự.
 - Vị trí lấy từ tokenizer của `x/net/html`. Riêng `<pre>` phải bỏ qua dấu xuống dòng ngay sau thẻ mở, vì trình duyệt không hiển thị nó.
 - Chỉ sửa được khối chứa chữ và định dạng đơn giản. Khối có thuộc tính hay thẻ lạ bên trong thì khoá, để bước lọc không làm mất chúng.
-- Phần chỉ hiện khi script chạy (biểu đồ, tab) sẽ trống hoặc bị ẩn khi sửa. Trình sửa ghi rõ điều này và chỉ sang "Sửa mã nguồn".
+- Phần chỉ hiện khi script chạy (biểu đồ, tab) sẽ trống hoặc bị ẩn khi sửa. Trình sửa ghi rõ điều này và chỉ sang "Sửa mã nguồn". Bấm vào chữ của khối bị khoá cũng có thông báo như vậy.
 - `sandbox` giữ nguyên. CSP của bản sửa chỉ cho script của Marko chạy, chặt hơn trang đọc HTML.
-- Message từ iframe vẫn là dữ liệu không tin cậy: kiểm tra ID khối và độ dài, lọc lại, và không bao giờ tự lưu.
+- Message từ iframe vẫn là dữ liệu không tin cậy: kiểm tra ID khối (chỉ nhận ID trong `regions` server đã trả) và độ dài, lọc lại, và không bao giờ tự lưu.
+- **Ctrl+S trong iframe không lưu.** Nó chỉ đưa focus tới nút "Lưu" và nhắc "Bấm Enter để lưu version mới."; bấm Ctrl+S lần nữa ở trang cha mới lưu. Khác trình sửa Markdown (Ctrl+S lưu ngay), vì không message nào từ iframe được dẫn tới ghi dữ liệu.
+- Dán luôn thành chữ thường. Enter là xuống dòng (`<br>`; trong `<pre>` là `\n`), không tách đoạn. Thêm hoặc xoá đoạn là việc của P1.
+- Đậm và nghiêng bị tắt ở chữ đã đậm hoặc nghiêng sẵn (tiêu đề, `th`). Khoảng trắng cuối khối mà trình duyệt làm mất không tính là sửa.
 
 ## 7. Chấp nhận đề xuất
 
@@ -240,30 +243,30 @@ alter table threads
 | 2. Backend (xong) | `base`, xem trước, đề xuất, chấp nhận, từ chối, thông báo | Test API đạt với bốn vai: chưa đăng nhập, người ngoài, member, admin |
 | 3. Sửa Markdown (xong, trừ gõ tay) | Trình sửa, nháp, lưu, xung đột, xem trước, mã nguồn | Phát hành được cho Markdown |
 | 4. Đề xuất sửa | Gửi, hiển thị, chấp nhận và từ chối với Markdown | Member đề xuất, admin bấm một nút là có version mới |
-| 5. Sửa HTML | Sửa trong iframe, đề xuất với HTML | Mọi mục nghiệm thu đạt |
+| 5. Sửa HTML (xong sửa tại chỗ, trừ gõ tay; chưa có đề xuất) | Sửa trong iframe, đề xuất với HTML | Mọi mục nghiệm thu đạt |
 | 6. P1 | Các mục P1 | Từng mục có test |
 
-Tới bước 5, HTML chỉ sửa được qua mã nguồn và đề xuất trên HTML do admin làm tay. Bước 1 làm trước vì nếu cách tách khối không ổn thì cả thiết kế phải đổi.
+Đề xuất trên HTML vẫn do admin làm tay. Bước 1 làm trước vì nếu cách tách khối không ổn thì cả thiết kế phải đổi.
 
 **Nghiệm thu P0**
 
-- [x] Mở rồi lưu mà không sửa: không có version mới. (Markdown)
-- [ ] Sửa một chữ trong một đoạn: file tải về chỉ khác ở đoạn đó. Thử với frontmatter, HTML thô, footnote, bảng, tiếng Việt và HTML có script. (Markdown đạt, còn HTML)
+- [x] Mở rồi lưu mà không sửa: không có version mới.
+- [x] Sửa một chữ trong một đoạn: file tải về chỉ khác ở đoạn đó. Thử với frontmatter, HTML thô, footnote, bảng, tiếng Việt và HTML có script.
 - [ ] Gõ tiếng Việt đúng dấu trên Windows, Android và iPhone.
 - [ ] Member đề xuất, admin chấp nhận: có version mới, thread ghi "Đã chấp nhận", đậm và nghiêng xung quanh còn nguyên.
 - [ ] Đoạn gốc đã bị sửa trước khi chấp nhận: tài liệu không tự đổi, trình sửa mở ra.
 - [ ] Member gọi thẳng API lưu, xem trước, chấp nhận, từ chối: 403. Người ngoài: 404.
 - [ ] Đề xuất chứa `<script>`, `<img onerror>` hoặc cú pháp Markdown: hiện thành chữ trong tài liệu.
-- [ ] Bộ file tấn công không chạy được code trong trình sửa Markdown, bản sửa HTML và bản xem trước. (Trình sửa Markdown đạt)
+- [x] Bộ file tấn công không chạy được code trong trình sửa Markdown, bản sửa HTML và bản xem trước.
 - [ ] Hai admin cùng lưu hoặc cùng chấp nhận một đề xuất: chỉ một request thành công.
 - [x] Gửi lại sau lỗi mạng: chỉ có một version. (Markdown)
 - [x] Tắt tab giữa chừng hoặc hết phiên: nháp còn nguyên. (Markdown)
 - [ ] Lưu 5 lần liên tiếp: người đã góp ý có một thông báo version chưa đọc và tối đa một email.
-- [ ] Trình sửa và đề xuất dùng được bằng bàn phím và ở 375px. (Trình sửa Markdown đạt ở 375px, phím tắt có test)
+- [ ] Trình sửa và đề xuất dùng được bằng bàn phím và ở 375px. (Trình sửa đạt ở 375px, phím tắt có test)
 
 ## 11. Tài liệu phải sửa khi duyệt
 
-SPEC.md và ARCHITECTURE.md đã sửa phần backend ở bước 2. Route `/edit` và trang quyền riêng tư đã sửa ở bước 3. Còn lại: message mới của viewer (bước 5).
+SPEC.md và ARCHITECTURE.md đã sửa phần backend ở bước 2. Route `/edit` và trang quyền riêng tư đã sửa ở bước 3. Message mới của viewer và bản sửa HTML đã ghi ở ARCHITECTURE.md (bước 5).
 
 - **SPEC.md:** bỏ "Sửa nội dung ngay trên web" và "Suggest edit" khỏi mục Ngoài phạm vi; định nghĩa Version; bảng quyền; thêm yêu cầu EDIT và SUG, route, API, bảng `threads`, giới hạn tần suất, trường hợp biên.
 - **ARCHITECTURE.md:** endpoint, kiểu `Thread`, mã `VERSION_CONFLICT`, bản sửa HTML và message mới, quy tắc thông báo. Sửa cùng thay đổi code.

@@ -155,6 +155,7 @@ func (r *Renderer) renderHTMLEdit(src string, embed Embed) (Page, error) {
 		spans[i] = fmt.Sprintf("%d:%d", from, offset(g.end))
 	}
 	b.WriteString(src[last:])
+	var stamped []string
 	page, err := r.renderTree(b.String(), embed, func(n *html.Node) {
 		for i := 0; i < len(n.Attr); i++ {
 			if n.Attr[i].Key != editAttr {
@@ -168,6 +169,7 @@ func (r *Renderer) renderHTMLEdit(src string, embed Embed) (Page, error) {
 			}
 			if ours {
 				n.Attr[i].Val = spans[id]
+				stamped = append(stamped, spans[id])
 			} else {
 				n.Attr = append(n.Attr[:i:i], n.Attr[i+1:]...)
 				i--
@@ -175,6 +177,7 @@ func (r *Renderer) renderHTMLEdit(src string, embed Embed) (Page, error) {
 		}
 	})
 	page.CSP = r.CSP(FormatHTMLEdit)
+	page.Regions = stamped
 	return page, err
 }
 

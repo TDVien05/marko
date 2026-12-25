@@ -113,3 +113,22 @@ describe("parseViewerMessage: đầu vào thù địch", () => {
     expect(parseViewerMessage({ type: "marko:comment-shortcut", extra: { deep: { deeper: [1, 2, 3] } } })).toEqual({ type: "marko:comment-shortcut" })
   })
 })
+
+describe("parseViewerMessage: message sửa", () => {
+  it("nhận message hợp lệ", () => {
+    expect(parseViewerMessage({ type: "marko:edit", id: "0:5", html: "a<b>b</b>" })).toEqual({ type: "marko:edit", id: "0:5", html: "a<b>b</b>" })
+    const state = { bold: true, italic: null, link: "https://x.vn" }
+    expect(parseViewerMessage({ type: "marko:edit-state", state, undo: true, redo: false })).toEqual({ type: "marko:edit-state", state, undo: true, redo: false })
+    expect(parseViewerMessage({ type: "marko:edit-state", state: null, undo: false, redo: false })).not.toBeNull()
+    expect(parseViewerMessage({ type: "marko:edit-shortcut", key: "save" })).toEqual({ type: "marko:edit-shortcut", key: "save" })
+  })
+  it("từ chối html quá dài và sai kiểu", () => {
+    expect(parseViewerMessage({ type: "marko:edit", id: "a", html: "x".repeat(4 * 1024 * 1024 + 1) })).toBeNull()
+    expect(parseViewerMessage({ type: "marko:edit", id: "", html: "x" })).toBeNull()
+    expect(parseViewerMessage({ type: "marko:edit", id: "a", html: 5 })).toBeNull()
+    expect(parseViewerMessage({ type: "marko:edit-state", state: { bold: "yes", italic: null, link: null }, undo: true, redo: true })).toBeNull()
+    expect(parseViewerMessage({ type: "marko:edit-state", state: { bold: true, italic: null, link: "x".repeat(2049) }, undo: true, redo: true })).toBeNull()
+    expect(parseViewerMessage({ type: "marko:edit-state", state: null, undo: 1, redo: true })).toBeNull()
+    expect(parseViewerMessage({ type: "marko:edit-shortcut", key: "delete" })).toBeNull()
+  })
+})

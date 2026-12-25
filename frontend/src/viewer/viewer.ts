@@ -3,8 +3,9 @@
 import {
   collectText, createAnchor, offsetsToRange, rangeToOffsets, resolveAnchor, trimOffsets, type TextIndex,
 } from "./anchor"
+import { startEditing } from "./edit"
 import {
-  DRAFT_ID, LIMITS, type Anchor, type HeadingInfo, type ParentMessage, type Rect, type ResolvedResult, type ViewerMessage,
+  DRAFT_ID, LIMITS, type Anchor, type EditCommand, type HeadingInfo, type ParentMessage, type Rect, type ResolvedResult, type ViewerMessage,
 } from "./protocol"
 
 /* ---------- 1. Chạy ngay: storage shim và bắt lỗi ảnh ---------- */
@@ -42,6 +43,9 @@ for (const name of ["localStorage", "sessionStorage"] as const) {
 
 const scriptEl = document.currentScript ?? document.querySelector("script[data-app-origin]")
 const appOrigin = scriptEl?.getAttribute("data-app-origin") ?? ""
+
+const editing = scriptEl?.hasAttribute("data-marko-edit") ?? false
+let runEdit: ReturnType<typeof startEditing> | undefined
 
 const failedImages = new Set<HTMLImageElement>()
 window.addEventListener(
@@ -385,7 +389,7 @@ function checkImages(root: Element) {
 function refreshStructure() {
   const root = getRoot()
   if (!root) return
-  addCopyButtons(root)
+  if (!editing) addCopyButtons(root) // nút nằm trong <pre> sẽ lọt vào khối sửa được
   wrapTables(root)
   checkImages(root)
   refreshHeadings()
@@ -489,6 +493,9 @@ function parseParentMessage(data: unknown): ParentMessage | null {
       }
       return { type: "marko:set-anchors", anchors: list, activeId: m.activeId as string | null }
     }
+    case "marko:edit-command":
+      if (!["bold", "italic", "undo", "redo", "link"].includes(m.command as string) || !isStr(m.href, LIMITS.href)) return null
+      return { type: m.type, command: m.command as EditCommand["command"], href: m.href }
     case "marko:focus-thread":
     case "marko:scroll-to-heading":
       return isStr(m.id, LIMITS.idLength) ? ({ type: m.type, id: m.id } as ParentMessage) : null
@@ -534,6 +541,8 @@ function onMessage(e: MessageEvent) {
     if (initialized) resolveAll(true)
   } else if (m.type === "marko:focus-thread") {
     focusThread(m.id)
+  } else if (m.type === "marko:edit-command") {
+    runEdit?.(m)
   } else {
     const el = document.getElementById(m.id)
     if (el) scrollToElement(el)
@@ -574,14 +583,15 @@ function init() {
   if (initialized) return
   initialized = true
   refreshStructure()
+  if (editing) runEdit = startEditing(post, toast)
   postReady(true)
   resolveAll(anchors.size > 0)
   emitActiveHeading()
   new MutationObserver(onMutations).observe(document.documentElement, { childList: true, subtree: true, characterData: true })
-  document.addEventListener("selectionchange", scheduleSelection)
+  if (!editing) document.addEventListener("selectionchange", scheduleSelection)
   window.addEventListener("scroll", onScrollOrResize, { passive: true, capture: true }) // capture: gồm cả khung cuộn con
   window.addEventListener("resize", onScrollOrResize)
-  window.addEventListener("click", onClick)
+  if (!editing) window.addEventListener("click", onClick)
   window.addEventListener("load", () => {
     indexDirty = true
     refreshStructure()
@@ -592,7 +602,7 @@ function init() {
 
 window.addEventListener("message", onMessage)
 window.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
+  if (!editing && (e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
     e.preventDefault()
     post({ type: "marko:comment-shortcut" })
   }

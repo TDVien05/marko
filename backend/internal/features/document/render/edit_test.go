@@ -30,7 +30,7 @@ func editable(t *testing.T, src string) []string {
 		_, _ = fmt.Sscan(m[2]+" "+m[3], &a, &b)
 		out = append(out, m[1]+"="+string(utf16.Decode(u[a:b])))
 	}
-	if n := strings.Count(page.HTML, "data-marko-e"); n != len(out) {
+	if n := strings.Count(page.HTML, "data-marko-e="); n != len(out) {
 		t.Errorf("%d thuộc tính nhưng %d vị trí hợp lệ:\n%s", n, len(out), page.HTML)
 	}
 	return out
@@ -90,5 +90,36 @@ func TestEditTwoMBWithinUploadLimit(t *testing.T) {
 	defer cancel()
 	if _, err := r.RenderIsolated(ctx, FormatHTMLEdit, src, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEditRegionsListAndMarker(t *testing.T) {
+	r, err := New("viewer()", "", "http://app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := `<h1>a</h1><p data-marko-e="0:1">b <i class="x">c</i></p><p>d</p>`
+	page, err := r.RenderWith(FormatHTMLEdit, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stamped []string
+	for _, m := range stamp.FindAllStringSubmatch(page.HTML, -1) {
+		stamped = append(stamped, m[2]+":"+m[3])
+	}
+	if len(stamped) != 2 || strings.Join(stamped, ",") != strings.Join(page.Regions, ",") {
+		t.Errorf("Regions %v không khớp vị trí đã gắn %v", page.Regions, stamped)
+	}
+	if !strings.Contains(page.HTML, "data-marko-edit") {
+		t.Error("bản sửa thiếu data-marko-edit")
+	}
+	for _, f := range []string{"html", "markdown"} {
+		p, err := r.RenderWith(f, src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(p.HTML, "data-marko-edit") || len(p.Regions) != 0 {
+			t.Errorf("%s không được mang data-marko-edit hay Regions", f)
+		}
 	}
 }

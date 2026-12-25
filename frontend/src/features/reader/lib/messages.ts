@@ -64,6 +64,18 @@ export function parseViewerMessage(data: unknown): ViewerMessage | null {
       return data.id === null || isId(data.id) ? { type: "marko:active-heading", id: data.id } : null
     case "marko:comment-shortcut":
       return { type: "marko:comment-shortcut" }
+    case "marko:edit":
+      return isId(data.id) && typeof data.html === "string" && data.html.length <= LIMITS.editHtml ? { type: "marko:edit", id: data.id, html: data.html } : null
+    case "marko:edit-state": {
+      const s = data.state
+      if (typeof data.undo !== "boolean" || typeof data.redo !== "boolean") return null
+      if (s === null) return { type: "marko:edit-state", state: null, undo: data.undo, redo: data.redo }
+      if (!isObj(s) || (s.bold !== null && typeof s.bold !== "boolean") || (s.italic !== null && typeof s.italic !== "boolean")) return null
+      if (s.link !== null && (typeof s.link !== "string" || s.link.length > LIMITS.href)) return null
+      return { type: "marko:edit-state", state: { bold: s.bold, italic: s.italic, link: s.link }, undo: data.undo, redo: data.redo }
+    }
+    case "marko:edit-shortcut":
+      return data.key === "link" || data.key === "save" ? { type: "marko:edit-shortcut", key: data.key } : null
     default:
       return null
   }

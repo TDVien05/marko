@@ -30,7 +30,8 @@ type Page struct {
 	CSP      string
 	Title    string // rỗng nếu file không có tiêu đề
 	Warnings []Warning
-	Empty    bool // không có nội dung hiển thị
+	Empty    bool     // không có nội dung hiển thị
+	Regions  []string // bản sửa tại chỗ: vị trí "đầu:cuối" của các khối sửa được, trang cha không tin vị trí do iframe gửi
 }
 
 type Renderer struct {

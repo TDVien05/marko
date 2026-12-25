@@ -6,5 +6,5 @@ import type { Warning } from "@/lib/types"
 export const useVersionText = (versionId: string | undefined) =>
   useQuery({ queryKey: ["version-text", versionId], queryFn: () => getText(`/api/versions/${versionId}/download`), enabled: !!versionId, staleTime: Infinity, gcTime: 0 })
 
-export const createPreview = (docId: string, file: File) =>
-  upload<{ id: string; warnings: Warning[] }>(`/api/documents/${docId}/preview?mode=view`, file, () => {})
+export const createPreview = (docId: string, file: File, mode: "view" | "edit" = "view") =>
+  upload<{ id: string; warnings: Warning[]; regions?: string[] }>(`/api/documents/${docId}/preview?mode=${mode}`, file, () => {})

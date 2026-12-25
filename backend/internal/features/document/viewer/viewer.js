@@ -7,8 +7,11 @@
     idLength: 100,
     anchorExact: 2e3,
     anchorContext: 64,
-    maxAnchors: 501
+    maxAnchors: 501,
     // 500 thread + bản nháp
+    editHtml: 4 * 1024 * 1024,
+    // nội dung một khối sửa tại chỗ
+    href: 2048
   };
 
   // src/viewer/anchor.ts
@@ -268,6 +271,189 @@
     return { start, end };
   }
 
+  // src/viewer/edit.ts
+  var REGION = "[data-marko-e]";
+  var TYPING = /* @__PURE__ */ new Set(["insertText", "insertCompositionText", "insertFromComposition", "insertReplacementText", "formatBold", "formatItalic", "formatUnderline"]);
+  var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  var elOf = (n) => n instanceof Element ? n : n?.parentElement ?? null;
+  var CSS2 = `
+${REGION}{cursor:text}
+${REGION}:hover{outline:1px dashed #6b7280;outline-offset:2px}
+${REGION}:focus{outline:2px solid #1d4ed8;outline-offset:2px}
+${REGION},${REGION} *{user-select:text!important;-webkit-user-select:text!important}
+`;
+  var keepsBreaks = (el) => /^(pre|pre-wrap|pre-line|break-spaces)$/.test(getComputedStyle(el).whiteSpace);
+  var outgoing = (r) => keepsBreaks(r) ? r.innerHTML.replace(/<br>$/, "").replace(/<br>/g, "\n") : r.innerHTML;
+  function startEditing(post2, toast2) {
+    let own = false;
+    let region = null;
+    let range = null;
+    let lastState = "";
+    const exec = (cmd, val) => {
+      own = true;
+      try {
+        return document.execCommand(cmd, false, val);
+      } finally {
+        own = false;
+      }
+    };
+    document.documentElement.translate = false;
+    const style = document.createElement("style");
+    style.setAttribute("data-marko-ui", "");
+    style.textContent = CSS2;
+    (document.head ?? document.documentElement).appendChild(style);
+    document.querySelectorAll("details").forEach((d) => {
+      d.open = true;
+    });
+    document.querySelectorAll("[contenteditable]").forEach((e) => e.removeAttribute("contenteditable"));
+    for (const el of Array.from(document.querySelectorAll(REGION))) {
+      if (el.closest("button")) continue;
+      el.contentEditable = "true";
+      el.spellcheck = false;
+    }
+    exec("styleWithCSS", "false");
+    const regionOf = (n) => elOf(n)?.closest(REGION) ?? null;
+    const fixed = (el) => {
+      const s = getComputedStyle(el);
+      return { bold: Number(s.fontWeight) >= 600, italic: s.fontStyle === "italic" };
+    };
+    function postState() {
+      const sel = getSelection();
+      const r = sel && sel.rangeCount ? regionOf(sel.anchorNode) : null;
+      let state = null;
+      if (r && regionOf(sel.focusNode) === r) {
+        const f = fixed(r);
+        const a = elOf(sel.anchorNode)?.closest("a");
+        state = {
+          bold: f.bold ? null : document.queryCommandState("bold"),
+          italic: f.italic ? null : document.queryCommandState("italic"),
+          link: a && r.contains(a) ? (a.getAttribute("href") ?? "").slice(0, LIMITS.href) : null
+        };
+      }
+      const m = { type: "marko:edit-state", state, undo: document.queryCommandEnabled("undo"), redo: document.queryCommandEnabled("redo") };
+      const key = JSON.stringify(m);
+      if (key === lastState) return;
+      lastState = key;
+      post2(m);
+    }
+    document.addEventListener("selectionchange", () => {
+      const sel = getSelection();
+      const r = sel && sel.rangeCount ? regionOf(sel.anchorNode) : null;
+      if (r && regionOf(sel.focusNode) === r) {
+        region = r;
+        range = sel.getRangeAt(0).cloneRange();
+      }
+      postState();
+    });
+    const block = (e) => {
+      if (elOf(e.target)?.closest("a, area, summary, label, button")) e.preventDefault();
+    };
+    addEventListener("click", block, true);
+    addEventListener("click", (e) => {
+      const el = elOf(e.target);
+      if (el && !regionOf(el) && Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim())) toast2("\u0110o\u1EA1n n\xE0y ch\u1EC9 s\u1EEDa \u0111\u01B0\u1EE3c b\u1EB1ng m\xE3 ngu\u1ED3n.");
+    });
+    addEventListener("auxclick", block, true);
+    addEventListener("dragstart", (e) => e.preventDefault());
+    addEventListener("drop", (e) => e.preventDefault());
+    addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+    });
+    document.addEventListener("beforeinput", (e) => {
+      if (own || !e.cancelable) return;
+      if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") {
+        e.preventDefault();
+        exec("insertLineBreak");
+      } else if (!TYPING.has(e.inputType) && !e.inputType.startsWith("delete") && !e.inputType.startsWith("history")) e.preventDefault();
+    });
+    document.addEventListener("paste", (e) => {
+      const r = regionOf(e.target);
+      if (!r) return;
+      e.preventDefault();
+      const t = (e.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n").replace(/\n$/, "");
+      if (!t) {
+        toast2("Ch\u1EC9 d\xE1n \u0111\u01B0\u1EE3c ch\u1EEF.");
+        return;
+      }
+      if (r.innerHTML.length + 6 * t.length > LIMITS.editHtml) {
+        toast2("\u0110o\u1EA1n d\xE1n qu\xE1 d\xE0i.");
+        return;
+      }
+      if (!t.includes("\n")) {
+        exec("insertText", t);
+        return;
+      }
+      exec("insertHTML", t.split("\n").map(esc).join(keepsBreaks(r) ? "\n" : "<br>"));
+    });
+    document.addEventListener("input", (e) => {
+      const r = regionOf(e.target);
+      if (r) post2({ type: "marko:edit", id: r.getAttribute("data-marko-e") ?? "", html: outgoing(r) });
+      postState();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+      const key = e.key.toLowerCase();
+      const r = regionOf(e.target);
+      if (mod && (key === "b" || key === "i")) {
+        e.preventDefault();
+        if (r && !fixed(r)[key === "b" ? "bold" : "italic"]) exec(key === "b" ? "bold" : "italic");
+      } else if (mod && key === "k") {
+        e.preventDefault();
+        if (r) post2({ type: "marko:edit-shortcut", key: "link" });
+      } else if (mod && key === "s") {
+        e.preventDefault();
+        post2({ type: "marko:edit-shortcut", key: "save" });
+      } else if (r && !mod && e.target instanceof Element && e.target.closest("summary")) {
+        if (e.key === " ") {
+          e.preventDefault();
+          exec("insertText", " ");
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          exec("insertLineBreak");
+        }
+      }
+    });
+    addEventListener("keyup", (e) => {
+      if (e.key === " " && elOf(e.target)?.closest("summary")) e.preventDefault();
+    });
+    return (m) => {
+      const r = region;
+      if (!r || !r.isConnected) return;
+      const sel = getSelection();
+      if (!sel) return;
+      if (regionOf(sel.anchorNode) !== r && range) {
+        r.focus();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      const f = fixed(r);
+      switch (m.command) {
+        case "bold":
+          if (!f.bold) exec("bold");
+          break;
+        case "italic":
+          if (!f.italic) exec("italic");
+          break;
+        case "undo":
+          exec("undo");
+          break;
+        case "redo":
+          exec("redo");
+          break;
+        case "link": {
+          const a = elOf(sel.anchorNode)?.closest("a");
+          if (a && r.contains(a)) sel.selectAllChildren(a);
+          if (m.href === "") exec("unlink");
+          else if (sel.isCollapsed) exec("insertHTML", `<a href="${esc(m.href)}">${esc(m.href)}</a>`);
+          else exec("createLink", m.href);
+        }
+      }
+      postState();
+    };
+  }
+
   // src/viewer/viewer.ts
   function makeStorage() {
     const data = /* @__PURE__ */ new Map();
@@ -309,6 +495,8 @@
   }
   var scriptEl = document.currentScript ?? document.querySelector("script[data-app-origin]");
   var appOrigin = scriptEl?.getAttribute("data-app-origin") ?? "";
+  var editing = scriptEl?.hasAttribute("data-marko-edit") ?? false;
+  var runEdit;
   var failedImages = /* @__PURE__ */ new Set();
   window.addEventListener(
     "error",
@@ -623,7 +811,7 @@
   function refreshStructure() {
     const root = getRoot();
     if (!root) return;
-    addCopyButtons(root);
+    if (!editing) addCopyButtons(root);
     wrapTables(root);
     checkImages(root);
     refreshHeadings();
@@ -728,6 +916,9 @@
         }
         return { type: "marko:set-anchors", anchors: list, activeId: m.activeId };
       }
+      case "marko:edit-command":
+        if (!["bold", "italic", "undo", "redo", "link"].includes(m.command) || !isStr(m.href, LIMITS.href)) return null;
+        return { type: m.type, command: m.command, href: m.href };
       case "marko:focus-thread":
       case "marko:scroll-to-heading":
         return isStr(m.id, LIMITS.idLength) ? { type: m.type, id: m.id } : null;
@@ -773,6 +964,8 @@
       if (initialized) resolveAll(true);
     } else if (m.type === "marko:focus-thread") {
       focusThread(m.id);
+    } else if (m.type === "marko:edit-command") {
+      runEdit?.(m);
     } else {
       const el = document.getElementById(m.id);
       if (el) scrollToElement(el);
@@ -808,14 +1001,15 @@
     if (initialized) return;
     initialized = true;
     refreshStructure();
+    if (editing) runEdit = startEditing(post, toast);
     postReady(true);
     resolveAll(anchors.size > 0);
     emitActiveHeading();
     new MutationObserver(onMutations).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-    document.addEventListener("selectionchange", scheduleSelection);
+    if (!editing) document.addEventListener("selectionchange", scheduleSelection);
     window.addEventListener("scroll", onScrollOrResize, { passive: true, capture: true });
     window.addEventListener("resize", onScrollOrResize);
-    window.addEventListener("click", onClick);
+    if (!editing) window.addEventListener("click", onClick);
     window.addEventListener("load", () => {
       indexDirty = true;
       refreshStructure();
@@ -825,7 +1019,7 @@
   }
   window.addEventListener("message", onMessage);
   window.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
+    if (!editing && (e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
       e.preventDefault();
       post({ type: "marko:comment-shortcut" });
     }

@@ -47,6 +47,7 @@ type VersionResult struct {
 type PreviewResult struct {
 	ID       uuid.UUID        `json:"id"`
 	Warnings []render.Warning `json:"warnings"`
+	Regions  []string         `json:"regions,omitempty"` // bản sửa tại chỗ: các khối sửa được
 }
 
 type WarningsResult struct {

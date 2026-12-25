@@ -407,7 +407,7 @@ func (s *Service) Preview(ctx context.Context, actor, docID uuid.UUID, edit bool
 	}
 	v := &preview{id: uuid.New(), user: actor, doc: docID, html: p.page.HTML, csp: p.page.CSP, at: time.Now()}
 	s.previews.put(v)
-	return PreviewResult{ID: v.id, Warnings: p.page.Warnings}, nil
+	return PreviewResult{ID: v.id, Warnings: p.page.Warnings, Regions: p.page.Regions}, nil
 }
 
 // PreviewPage trả bản xem trước cho đúng người tạo, khi họ còn là admin.

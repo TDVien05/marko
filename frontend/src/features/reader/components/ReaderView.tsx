@@ -273,7 +273,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     </Button>
   )
 
-  const edit = isAdmin && doc.format === "markdown" && !pin.readOnly && !hasNewVersion && (
+  const edit = isAdmin && !pin.readOnly && !hasNewVersion && (
     <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-10 lg:h-9">
       <Link to={`/p/${project.id}/d/${doc.id}/edit`} aria-label="Sửa tài liệu"><Pencil aria-hidden /> <span className="hidden sm:inline">Sửa</span></Link>
     </Button>
