@@ -111,9 +111,10 @@ function hits(text: string, lit: string): number[] {
 
 /** Độ khớp ngữ cảnh: ký tự chung với prefix ngay trước start và với suffix ngay sau end. */
 function contextScore(text: string, start: number, end: number, { prefix, suffix }: Anchor): number {
+  const after = text.slice(end, end + suffix.length)
   return (
     commonSuffixLen(text.slice(Math.max(0, start - prefix.length), start), prefix) +
-    commonPrefixLen(text.slice(end, end + suffix.length), suffix)
+    Math.max(commonPrefixLen(after, suffix), commonPrefixLen(after, suffix.trimStart())) // đoạn bị xoá hẳn: "\n" ở seam chỉ còn một
   )
 }
 
@@ -158,21 +159,31 @@ function fuzzy(text: string, anchor: Anchor): Pos | null {
   return { start: best.start, end: best.end }
 }
 
-/** contextScore cộng INTACT nếu trọn prefix hoặc trọn suffix còn nguyên: sửa một phía không làm chỗ thật thua bản giống hệt. */
+/** Trọn prefix còn nguyên ngay trước start. Prefix ngắn (kể cả rỗng) chỉ tính khi nó là toàn bộ phần đầu văn bản. */
+const preIntact = (text: string, start: number, { prefix }: Anchor) =>
+  text.startsWith(prefix, start - prefix.length) && (prefix.length >= EDGE || start === prefix.length)
+/** Trọn suffix còn nguyên ngay sau end, cả khi đã bỏ khoảng trắng đầu (xoá dòng làm "\n" ở seam chỉ còn một). Suffix ngắn (kể cả rỗng) chỉ tính khi nó là toàn bộ phần cuối văn bản. */
+function sufIntact(text: string, end: number, { suffix }: Anchor): boolean {
+  const lead = suffix.trimStart()
+  const ok = (s: string) => text.startsWith(s, end) && (s.length >= EDGE || end + s.length === text.length)
+  return ok(suffix) || ok(lead)
+}
+const isIntact = (text: string, start: number, end: number, a: Anchor) => preIntact(text, start, a) || sufIntact(text, end, a)
+
+/** contextScore cộng INTACT nếu một phía ngữ cảnh còn nguyên: sửa một phía không làm chỗ thật thua bản giống hệt. */
 function placeScore(text: string, start: number, end: number, anchor: Anchor): number {
-  const { prefix, suffix } = anchor
-  const intact =
-    (prefix.length >= EDGE && text.startsWith(prefix, start - prefix.length)) ||
-    (suffix.length >= EDGE && text.startsWith(suffix, end))
-  return contextScore(text, start, end, anchor) + (intact ? INTACT : 0)
+  return contextScore(text, start, end, anchor) + (isIntact(text, start, end, anchor) ? INTACT : 0)
 }
 
-/** Các vùng nằm giữa đuôi prefix và đầu suffix mà không còn là exact: đoạn cũ có thể đã được sửa tại đây. */
-function editedPlaces(text: string, anchor: Anchor): (Pos & { score: number })[] {
+type Rival = Pos & { score: number; place: boolean }
+
+/** Các vùng nằm giữa đuôi prefix và đầu suffix mà không còn là exact, có ít nhất một phía ngữ cảnh còn nguyên: đoạn cũ có thể đã được sửa hoặc xoá tại đây. */
+function editedPlaces(text: string, anchor: Anchor): Rival[] {
   const { exact, prefix, suffix } = anchor
   const pre = prefix.slice(-EDGE)
   const suf = suffix.slice(0, EDGE)
-  const out: (Pos & { score: number })[] = []
+  const lead = suffix.trimStart().slice(0, EDGE)
+  const out: Rival[] = []
   let lit = pre
   let at = pre ? hits(text, lit) : [0] // không có ngữ cảnh: đoạn nằm sát đầu file, tương tự với suf ở cuối file
   if (at.length === 0) at = hits(text, (lit = prefix)) // quá nhiều chỗ khớp 16 ký tự: thử trọn prefix
@@ -180,9 +191,13 @@ function editedPlaces(text: string, anchor: Anchor): (Pos & { score: number })[]
     const start = p + lit.length
     if (text.startsWith(exact, start)) continue
     const win = text.slice(start, start + Math.max(PLACE, Math.ceil(exact.length / SIM_BOTH)) + EDGE)
-    const end = suf ? start + win.indexOf(suf) : text.length
-    if (end < start || end > start + win.length || text.slice(start, end).endsWith(exact)) continue
-    out.push({ start, end, score: placeScore(text, start, end, anchor) })
+    // Có thể đoạn đã bị xoá hẳn ("\n" cuối prefix và "\n" đầu suffix chỉ còn một nên suffix bỏ khoảng trắng đầu nằm ngay tại start), cũng có thể đã được sửa.
+    const j = suf ? win.indexOf(suf) : text.length - start
+    for (const i of new Set([(lead ? win.startsWith(lead) : !win.trim() && start + win.length >= text.length) ? 0 : -1, j])) {
+      const end = start + i
+      if (i < 0 || end > start + win.length || text.slice(start, end).endsWith(exact) || !isIntact(text, start, end, anchor)) continue
+      out.push({ start, end, score: placeScore(text, start, end, anchor), place: true })
+    }
   }
   return out
 }
@@ -205,34 +220,30 @@ export function resolveAnchor(text: string, anchor: Anchor): Pos | null {
   // Bước 2: mọi vị trí của exact (cho phép chồng lấn).
   const found: number[] = []
   for (let i = text.indexOf(exact); i !== -1; i = text.indexOf(exact, i + 1)) found.push(i)
-  if (found.length === 0) return fuzzy(text, anchor)
-  // Bước 3 và 4: chấm điểm, chọn điểm cao nhất nếu duy nhất.
-  let best = -Infinity
-  let bestPos = -1
-  let second = -Infinity
-  for (const pos of found) {
-    const score = placeScore(text, pos, pos + len, anchor)
-    if (score > best) {
-      second = best
-      best = score
-      bestPos = pos
-    } else second = Math.max(second, score)
+  const dist = (r: Pos) => Math.abs(r.start - (Number.isFinite(start) ? start : 0))
+  if (found.length === 0) {
+    // Chỗ cũ còn ngữ cảnh mà gần hơn kết quả gần đúng và không phải chính nó: đoạn đã bị xoá, kết quả là bản gần giống ở mục khác.
+    const r = fuzzy(text, anchor)
+    return r && dist(r) > 0 && editedPlaces(text, anchor).some((p) => (p.end <= r.start || p.start >= r.end) && dist(p) < dist(r)) ? null : r
   }
-  // Chỗ cũ khớp ngữ cảnh hơn mọi bản còn nguyên văn thì đoạn được góp ý là chỗ đó và đã bị sửa: trả nó hoặc orphan,
-  // không nhảy sang bản giống hệt. Vùng rỗng mà exact chỉ còn một bản thì coi là đoạn được chuyển chỗ.
-  const places = editedPlaces(text, anchor).filter((p) =>
-    (p.end > p.start || found.length > 1) && (p.score > best || (p.score === best && p.start === start)))
-  if (places.length > 0) {
-    const top = Math.max(...places.map((p) => p.score))
-    const tops = places.filter((p) => p.score === top)
-    const place = tops.find((p) => p.start === start) ?? (tops.length === 1 ? tops[0] : null)
-    return place && similarity(exact, text.slice(place.start, place.end)) >= SIM_BOTH ? { start: place.start, end: place.end } : null
-  }
-  // Bước 5: trùng điểm, hoặc không phía ngữ cảnh nào còn nguyên mà điểm sát nhau, thì orphan.
-  if (best === second || (best < INTACT && best - second < MARGIN)) return null
+  // Bước 3 và 4: đối thủ là mọi bản nguyên văn và mọi chỗ cũ đã bị sửa hoặc xoá còn một phía ngữ cảnh. Chọn điểm cao nhất nếu duy nhất.
+  const rivals: Rival[] = found.map((pos) => ({ start: pos, end: pos + len, score: placeScore(text, pos, pos + len, anchor), place: false }))
+  // Còn đúng một bản mà quanh nó không có gì giống ngữ cảnh cũ: đoạn được chuyển chỗ, bỏ qua chỗ trống nó để lại.
+  const moved = found.length === 1 && contextScore(text, found[0], found[0] + len, anchor) < NEIGHBOUR
+  for (const p of editedPlaces(text, anchor)) if (!moved || text.slice(p.start, p.end).trim()) rivals.push(p)
+  const best = rivals.reduce((a, b) => (b.score > a.score ? b : a))
+  const tops = rivals.filter((r) => r.score === best.score)
+  const second = rivals.reduce((m, r) => (r.score < best.score ? Math.max(m, r.score) : m), -Infinity)
+  const pick = tops.length === 1 ? best : tops.find((r) => r.place && r.start === start)
+  if (!pick) return null
+  // Còn đối thủ có ngữ cảnh nguyên vẹn một phía mà gần vị trí cũ hơn thì bên thắng có thể là mục khác trong tài liệu có mục lặp: orphan.
+  if (rivals.some((r) => dist(r) < dist(pick) && isIntact(text, r.start, r.end, anchor))) return null
+  if (pick.place) return similarity(exact, text.slice(pick.start, pick.end)) >= SIM_BOTH ? { start: pick.start, end: pick.end } : null
+  // Bước 5: không phía ngữ cảnh nào còn nguyên mà điểm sát nhau thì orphan.
+  if (pick.score < INTACT && pick.score - second < MARGIN) return null
   // exact ngắn cần ngữ cảnh, nếu không thì cụm bị xoá sẽ nhảy sang chỗ khác có cùng chữ.
-  if (len < OWN && best < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor)
-  return { start: bestPos, end: bestPos + len }
+  if (len < OWN && pick.score < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor)
+  return { start: pick.start, end: pick.end }
 }
 
 const nodeMapCache = new WeakMap<TextIndex, Map<Text, number>>()

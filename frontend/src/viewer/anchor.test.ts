@@ -451,3 +451,62 @@ describe("anchor: câu lặp và ô giống nhau trong mục hoặc bảng", () 
     expect(resolveAnchor(unit.repeat(3) + W, a)).toBeNull()
   })
 })
+
+describe("mục lặp (B46)", () => {
+  // Hai khối giống hệt nhau, chỉ khác dòng tên môi trường. Anchor đặt ở "Khởi động lại dịch vụ." của production.
+  const block = (env: string) => [env, "Chạy lệnh cài đặt.", "Khởi động lại dịch vụ.", "Kiểm tra nhật ký."].join("\n") + "\n"
+  const STAGING = block("Môi trường staging")
+  const PROD = block("Môi trường production")
+  const TARGET = "Khởi động lại dịch vụ."
+  const text0 = STAGING + PROD
+  const prodStart = STAGING.length
+  const a = createAnchor(text0, prodStart + PROD.indexOf(TARGET), prodStart + PROD.indexOf(TARGET) + TARGET.length)!
+
+  // Kết quả phải là null hoặc đúng câu cũ nằm trong khối production, không được rơi vào staging.
+  const expectInProd = (text: string, r: { start: number; end: number } | null) => {
+    if (r === null) return
+    expect(r.start).toBeGreaterThanOrEqual(prodStart)
+    expect(text.slice(r.start, r.end)).toBe(TARGET)
+  }
+
+  it("sửa dòng ngay trước thì vẫn trỏ production hoặc báo mất vị trí", () => {
+    const edited = STAGING + PROD.replace("Chạy lệnh cài đặt.", "Chạy lệnh nâng cấp.")
+    expectInProd(edited, resolveAnchor(edited, a))
+  })
+
+  it("chèn dòng ngay sau dòng 'Kiểm tra nhật ký.' thì vẫn trỏ production hoặc báo mất vị trí", () => {
+    const edited = STAGING + PROD.replace("Kiểm tra nhật ký.\n", "Kiểm tra nhật ký.\nBáo cho nhóm.\n")
+    expectInProd(edited, resolveAnchor(edited, a))
+  })
+
+  it("chèn dòng ngay sau chính câu được anchor thì vẫn trỏ production hoặc báo mất vị trí", () => {
+    const edited = STAGING + PROD.replace(TARGET + "\n", TARGET + "\nBáo cho nhóm.\n")
+    expectInProd(edited, resolveAnchor(edited, a))
+  })
+
+  it("xoá chính câu được anchor thì báo mất vị trí, không nhảy sang staging", () => {
+    const edited = STAGING + PROD.replace(TARGET + "\n", "")
+    expectInProd(edited, resolveAnchor(edited, a))
+    expect(resolveAnchor(edited, a)).toBeNull()
+  })
+
+  it("đoạn văn xuôi dài được chuyển xuống cuối tài liệu bốn đoạn thì comment đi theo", () => {
+    const moved = "Đoạn giới thiệu về kế hoạch thu hồi công nợ quý ba năm nay."
+    const paras = ["Mở đầu về bối cảnh của dự án.", moved, "Nhóm đã họp và thống nhất hướng xử lý.", "Kết luận tạm thời cho ban điều hành."]
+    const src = paras.join("\n\n")
+    const s = src.indexOf(moved)
+    const anchor = createAnchor(src, s, s + moved.length)!
+    const next = [paras[0], paras[2], paras[3], moved].join("\n\n")
+    const at = next.indexOf(moved)
+    expect(resolveAnchor(next, anchor)).toEqual({ start: at, end: at + moved.length })
+  })
+
+  it("văn xuôi có đoạn mới chèn ở đầu tài liệu thì anchor dịch đúng vị trí", () => {
+    const paras = ["Mở đầu về bối cảnh của dự án.", "Đoạn cần góp ý nằm ở giữa tài liệu này.", "Nhóm đã họp và thống nhất hướng xử lý.", "Kết luận tạm thời cho ban điều hành."]
+    const src = paras.join("\n\n")
+    const s = src.indexOf(paras[1])
+    const anchor = createAnchor(src, s, s + paras[1].length)!
+    const NEW = "Đoạn mới chèn ở đầu tài liệu.\n\n"
+    expect(resolveAnchor(NEW + src, anchor)).toEqual({ start: s + NEW.length, end: s + NEW.length + paras[1].length })
+  })
+})

@@ -3,7 +3,7 @@ import { activeMentionIds, clearDraft, loadDraft, newDraft, saveDraft } from "./
 
 describe("drafts", () => {
   it("lưu, đọc, xoá bản nháp theo user/doc/slot", () => {
-    const d = newDraft({ text: "xin chào" })
+    const d = newDraft({ text: "xin chào", sentSig: "sig" }) // đã gửi: giữ ID để gửi lại không trùng
     saveDraft("u1", "d1", "new", d)
     expect(loadDraft("u1", "d1", "new")?.ids).toEqual(d.ids)
     expect(loadDraft("u2", "d1", "new")).toBeNull()
@@ -68,5 +68,29 @@ describe("drafts: slot sửa comment", () => {
     expect(loadDraft("u4", "d4", "thread-1")?.text).toBe("trả lời")
     clearDraft("u4", "d4", "new")
     clearDraft("u4", "d4", "thread-1")
+  })
+})
+
+describe("drafts: ID theo lần đọc", () => {
+  it("bản chưa gửi: đọc hai lần ra hai cặp ID khác nhau, còn text, mention, anchor giữ nguyên", () => {
+    const anchor = { exact: "đoạn", prefix: "Mở đầu ", suffix: " cuối", start: 7, end: 11 }
+    saveDraft("u5", "d5", "new", newDraft({ text: "góp ý @An", mentions: [{ id: "a", name: "An" }], anchor }))
+    const first = loadDraft("u5", "d5", "new")!
+    const second = loadDraft("u5", "d5", "new")!
+    expect(first.ids.thread).not.toBe(second.ids.thread)
+    expect(first.ids.comment).not.toBe(second.ids.comment)
+    for (const d of [first, second]) {
+      expect(d.text).toBe("góp ý @An")
+      expect(d.mentions).toEqual([{ id: "a", name: "An" }])
+      expect(d.anchor).toEqual(anchor)
+    }
+    clearDraft("u5", "d5", "new")
+  })
+  it("bản đã gửi (có sentSig): đọc lại giữ nguyên ID để gửi lại không tạo trùng", () => {
+    const saved = newDraft({ text: "đã gửi", sentSig: "sig" })
+    saveDraft("u6", "d6", "new", saved)
+    expect(loadDraft("u6", "d6", "new")!.ids).toEqual(saved.ids)
+    expect(loadDraft("u6", "d6", "new")!.ids).toEqual(saved.ids)
+    clearDraft("u6", "d6", "new")
   })
 })

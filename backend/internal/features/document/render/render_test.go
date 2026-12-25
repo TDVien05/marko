@@ -226,6 +226,65 @@ func TestMarkdownFrontmatterTitleWins(t *testing.T) {
 	}
 }
 
+func TestMarkdownLeadingRuleIsNotFrontmatter(t *testing.T) {
+	// Đường kẻ đầu file, dòng trống, rồi nội dung: không được coi là frontmatter và mất phần đầu.
+	src := "---\n\n# Kế hoạch triển khai quý 1\n\n## 1. Mục tiêu\n\n## 2. Ngân sách\n\n---\n\n## 3. Rủi ro\n\nChậm tiến độ.\n"
+	r := newTestRenderer(t)
+	page, err := r.Render("markdown", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := parseDoc(t, page.HTML)
+	var h2 []string
+	for _, h := range findAll(doc, byTag("h2")) {
+		h2 = append(h2, textOf(h))
+	}
+	want := []string{"1. Mục tiêu", "2. Ngân sách", "3. Rủi ro"}
+	if !reflect.DeepEqual(h2, want) {
+		t.Errorf("các mục h2 %q, muốn %q", h2, want)
+	}
+	if !strings.Contains(page.HTML, "Chậm tiến độ.") {
+		t.Errorf("mất đoạn nội dung cuối")
+	}
+	if page.Title != "Kế hoạch triển khai quý 1" {
+		t.Errorf("tiêu đề %q, muốn lấy từ H1", page.Title)
+	}
+}
+
+func TestMarkdownRealFrontmatterIsHiddenAndSuppliesTitle(t *testing.T) {
+	// Frontmatter thật có danh sách, ghi chú `#`, dòng trống và dòng thụt lề: vẫn bị ẩn, title lấy từ nó.
+	src := "---\ntitle: Tài liệu chính\ntags:\n- a\n# ghi chú\n\n  thụt lề\n---\n# Tiêu đề trong nội dung\n\nThân bài.\n"
+	r := newTestRenderer(t)
+	page, err := r.Render("markdown", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Title != "Tài liệu chính" {
+		t.Errorf("tiêu đề %q, muốn lấy từ frontmatter", page.Title)
+	}
+	for _, s := range []string{"ghi chú", "thụt lề", "tags"} {
+		if strings.Contains(page.HTML, s) {
+			t.Errorf("frontmatter còn lộ %q trong output", s)
+		}
+	}
+	if !strings.Contains(page.HTML, "Thân bài.") {
+		t.Errorf("mất nội dung sau frontmatter")
+	}
+}
+
+func TestMarkdownRuleFollowedByProseIsNotFrontmatter(t *testing.T) {
+	// Không có dòng trống sau `---`, nhưng dòng đầu là văn xuôi có tiếng Việt: không khớp khoá YAML nên giữ lại.
+	src := "---\nMục tiêu: tăng trưởng\n---\n\n## Phần sau\n"
+	r := newTestRenderer(t)
+	page, err := r.Render("markdown", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.HTML, "Mục tiêu: tăng trưởng") {
+		t.Errorf("mất dòng văn xuôi nằm ngay sau `---`")
+	}
+}
+
 func TestEmptyContentIsDetected(t *testing.T) {
 	r := newTestRenderer(t)
 	for _, c := range []struct{ format, src string }{

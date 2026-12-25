@@ -102,7 +102,8 @@
     return out.length > MAX_HITS ? [] : out;
   }
   function contextScore(text, start, end, { prefix, suffix }) {
-    return commonSuffixLen(text.slice(Math.max(0, start - prefix.length), start), prefix) + commonPrefixLen(text.slice(end, end + suffix.length), suffix);
+    const after = text.slice(end, end + suffix.length);
+    return commonSuffixLen(text.slice(Math.max(0, start - prefix.length), start), prefix) + Math.max(commonPrefixLen(after, suffix), commonPrefixLen(after, suffix.trimStart()));
   }
   function fuzzy(text, anchor) {
     const { exact, prefix, suffix } = anchor;
@@ -142,15 +143,21 @@
     if (!best || cands.some((c) => (c.end <= best.start || c.start >= best.end) && best.score - c.score < GAP)) return null;
     return { start: best.start, end: best.end };
   }
+  var preIntact = (text, start, { prefix }) => text.startsWith(prefix, start - prefix.length) && (prefix.length >= EDGE || start === prefix.length);
+  function sufIntact(text, end, { suffix }) {
+    const lead = suffix.trimStart();
+    const ok = (s) => text.startsWith(s, end) && (s.length >= EDGE || end + s.length === text.length);
+    return ok(suffix) || ok(lead);
+  }
+  var isIntact = (text, start, end, a) => preIntact(text, start, a) || sufIntact(text, end, a);
   function placeScore(text, start, end, anchor) {
-    const { prefix, suffix } = anchor;
-    const intact = prefix.length >= EDGE && text.startsWith(prefix, start - prefix.length) || suffix.length >= EDGE && text.startsWith(suffix, end);
-    return contextScore(text, start, end, anchor) + (intact ? INTACT : 0);
+    return contextScore(text, start, end, anchor) + (isIntact(text, start, end, anchor) ? INTACT : 0);
   }
   function editedPlaces(text, anchor) {
     const { exact, prefix, suffix } = anchor;
     const pre = prefix.slice(-EDGE);
     const suf = suffix.slice(0, EDGE);
+    const lead = suffix.trimStart().slice(0, EDGE);
     const out = [];
     let lit = pre;
     let at = pre ? hits(text, lit) : [0];
@@ -159,9 +166,12 @@
       const start = p + lit.length;
       if (text.startsWith(exact, start)) continue;
       const win = text.slice(start, start + Math.max(PLACE, Math.ceil(exact.length / SIM_BOTH)) + EDGE);
-      const end = suf ? start + win.indexOf(suf) : text.length;
-      if (end < start || end > start + win.length || text.slice(start, end).endsWith(exact)) continue;
-      out.push({ start, end, score: placeScore(text, start, end, anchor) });
+      const j = suf ? win.indexOf(suf) : text.length - start;
+      for (const i of /* @__PURE__ */ new Set([(lead ? win.startsWith(lead) : !win.trim() && start + win.length >= text.length) ? 0 : -1, j])) {
+        const end = start + i;
+        if (i < 0 || end > start + win.length || text.slice(start, end).endsWith(exact) || !isIntact(text, start, end, anchor)) continue;
+        out.push({ start, end, score: placeScore(text, start, end, anchor), place: true });
+      }
     }
     return out;
   }
@@ -175,28 +185,24 @@
     }
     const found = [];
     for (let i = text.indexOf(exact); i !== -1; i = text.indexOf(exact, i + 1)) found.push(i);
-    if (found.length === 0) return fuzzy(text, anchor);
-    let best = -Infinity;
-    let bestPos = -1;
-    let second = -Infinity;
-    for (const pos of found) {
-      const score = placeScore(text, pos, pos + len, anchor);
-      if (score > best) {
-        second = best;
-        best = score;
-        bestPos = pos;
-      } else second = Math.max(second, score);
+    const dist = (r) => Math.abs(r.start - (Number.isFinite(start) ? start : 0));
+    if (found.length === 0) {
+      const r = fuzzy(text, anchor);
+      return r && dist(r) > 0 && editedPlaces(text, anchor).some((p) => (p.end <= r.start || p.start >= r.end) && dist(p) < dist(r)) ? null : r;
     }
-    const places = editedPlaces(text, anchor).filter((p) => (p.end > p.start || found.length > 1) && (p.score > best || p.score === best && p.start === start));
-    if (places.length > 0) {
-      const top = Math.max(...places.map((p) => p.score));
-      const tops = places.filter((p) => p.score === top);
-      const place = tops.find((p) => p.start === start) ?? (tops.length === 1 ? tops[0] : null);
-      return place && similarity(exact, text.slice(place.start, place.end)) >= SIM_BOTH ? { start: place.start, end: place.end } : null;
-    }
-    if (best === second || best < INTACT && best - second < MARGIN) return null;
-    if (len < OWN && best < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor);
-    return { start: bestPos, end: bestPos + len };
+    const rivals = found.map((pos) => ({ start: pos, end: pos + len, score: placeScore(text, pos, pos + len, anchor), place: false }));
+    const moved = found.length === 1 && contextScore(text, found[0], found[0] + len, anchor) < NEIGHBOUR;
+    for (const p of editedPlaces(text, anchor)) if (!moved || text.slice(p.start, p.end).trim()) rivals.push(p);
+    const best = rivals.reduce((a, b) => b.score > a.score ? b : a);
+    const tops = rivals.filter((r) => r.score === best.score);
+    const second = rivals.reduce((m, r) => r.score < best.score ? Math.max(m, r.score) : m, -Infinity);
+    const pick = tops.length === 1 ? best : tops.find((r) => r.place && r.start === start);
+    if (!pick) return null;
+    if (rivals.some((r) => dist(r) < dist(pick) && isIntact(text, r.start, r.end, anchor))) return null;
+    if (pick.place) return similarity(exact, text.slice(pick.start, pick.end)) >= SIM_BOTH ? { start: pick.start, end: pick.end } : null;
+    if (pick.score < INTACT && pick.score - second < MARGIN) return null;
+    if (len < OWN && pick.score < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor);
+    return { start: pick.start, end: pick.end };
   }
   var nodeMapCache = /* @__PURE__ */ new WeakMap();
   function nodeMap(index2) {

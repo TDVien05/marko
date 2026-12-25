@@ -96,6 +96,27 @@ func (g idGen) Put(value []byte) {
 	}
 }
 
+var yamlKey = regexp.MustCompile(`^(?:[A-Za-z_][\w.-]*|"[^"]+"|'[^']+')\s*:(?:\s|$)`)
+
+// looksLikeYAML phân biệt frontmatter thật với nội dung nằm giữa hai đường kẻ `---`:
+// dòng đầu không trống, mọi dòng không thụt lề là `key:`, `- mục` hoặc `#` ghi chú, và có ít nhất một `key:`.
+func looksLikeYAML(lines []string) bool {
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) == "" {
+		return false
+	}
+	keys := 0
+	for _, l := range lines {
+		if strings.TrimSpace(l) == "" || l[0] == ' ' || l[0] == '\t' || l[0] == '#' || l == "-" || strings.HasPrefix(l, "- ") {
+			continue
+		}
+		if !yamlKey.MatchString(l) {
+			return false
+		}
+		keys++
+	}
+	return keys > 0
+}
+
 // splitFrontmatter lấy title từ khối YAML đầu file (chỉ cần khoá title) và trả phần còn lại.
 func splitFrontmatter(s string) (title, body string) {
 	if !strings.HasPrefix(s, "---\n") {
@@ -111,6 +132,9 @@ func splitFrontmatter(s string) (title, body string) {
 			line, next = rest[pos:pos+nl], pos+nl+1
 		}
 		if line == "---" || line == "..." {
+			if !looksLikeYAML(lines) {
+				return "", s
+			}
 			for _, l := range lines {
 				k, v, ok := strings.Cut(l, ":")
 				if ok && strings.TrimSpace(k) == "title" {

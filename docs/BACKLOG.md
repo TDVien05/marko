@@ -121,6 +121,24 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Vì sao cần:** người mở link tưởng đã tham gia, còn admin thấy lời mời chờ mãi.
 - **Nghiệm thu:** link luôn hiện bước chọn hoặc báo sai tài khoản khi lời mời còn chờ. Người nhận chọn được "Tham gia" hoặc "Từ chối", ở link email và ở trang chủ. Admin thấy "Đã từ chối"; người tham gia rời danh sách lời mời và hiện ở danh sách thành viên trong khoảng 15 giây, không cần tải lại trang.
 
+### B45. File Markdown mở đầu bằng đường kẻ `---` bị mất phần đầu mà không báo
+- **Mức:** P1. **Trạng thái:** xong, vòng 6.
+- **Hiện tại:** mọi thứ từ `---` đầu file tới `---` kế tiếp bị coi là frontmatter và bỏ đi, kể cả khi đó là nội dung.
+- **Vì sao cần:** admin thấy "Đã upload", còn người đọc góp ý trên tài liệu thiếu mà không biết.
+- **Nghiệm thu:** file như vậy hiện đủ nội dung và lấy tiêu đề từ H1. Frontmatter thật (`title: ...`) vẫn bị ẩn và vẫn cho tiêu đề.
+
+### B46. Trong tài liệu có mục lặp, sửa dòng bên cạnh thì comment nhảy sang mục khác
+- **Mức:** P1. **Trạng thái:** xong, vòng 6.
+- **Hiện tại:** B35 mới xử lý trường hợp sửa đúng câu được góp ý. Sửa dòng ngay trước, thêm dòng ngay sau hoặc xoá câu đó thì comment vẫn nhảy sang câu giống hệt ở mục khác, không có nhãn.
+- **Vì sao cần:** người đọc sửa nhầm mục vì tin vào vùng tô.
+- **Nghiệm thu:** ba trường hợp trên trỏ đúng mục cũ hoặc báo mất vị trí. Văn xuôi thường không bị mất vị trí nhiều hơn trước. Tài liệu có mục lặp chấp nhận mất vị trí nhiều hơn (B57). Đoạn được chuyển chỗ thì comment đi theo.
+
+### B47. Hai tab dùng chung bản nháp: app báo đã gửi nhưng comment không được lưu
+- **Mức:** P0 (mất nội dung). **Trạng thái:** xong, vòng 6.
+- **Hiện tại:** hai tab mở cùng bản nháp dùng chung ID. Gửi ở tab này rồi sửa và gửi nội dung khác ở tab kia thì server coi là gửi lại và trả comment cũ.
+- **Vì sao cần:** người viết tưởng góp ý đã tới nhóm.
+- **Nghiệm thu:** cả hai nội dung đều được lưu, với comment mới lẫn trả lời. Gửi lại sau lỗi mạng vẫn không tạo trùng.
+
 ## P2 (chỉ ghi lại)
 
 | ID | Mục | Lý do để sau |
@@ -143,3 +161,13 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 | B40 | API lỗi vài giây lúc quay lại tab thì trang đọc hiện trang lỗi | Bấm "Thử lại" là được, bản nháp còn |
 | B42 | Hạn mức tổng dung lượng ảnh theo người dùng | Đã có giới hạn theo giờ và theo tài liệu |
 | B43 | Thành viên cố ý tạo comment làm việc tìm vị trí chậm khoảng 0,8 giây mỗi comment | Chỉ thành viên được mời làm được, admin xoá được |
+| B48 | Link tới tiêu đề có dấu `_` (`#snake_case`) không cuộn tới | Mục lục vẫn dùng được |
+| B49 | Trên điện thoại, bấm "Tải lại" thì khung thread mở lại và che tài liệu | Đóng khung là đọc tiếp được |
+| B50 | HTML đổi chữ bằng script làm thẻ thread chuyển nhóm, đóng hộp thoại xoá đang mở | Ít gặp, bấm lại được |
+| B51 | URL kết thúc bằng `)` bị cắt trong comment | Chép tay được |
+| B52 | Sửa comment có `@Tên cũ` sau khi người đó đổi tên thì mất mention | Lần nhắc đầu đã gửi |
+| B53 | Đăng xuất lúc mất mạng: giao diện báo đã ra nhưng phiên còn | Tải lại trang sẽ thấy vẫn đăng nhập |
+| B54 | Một lần render quá hạn chặn version đó 10 phút | Bảo vệ máy chủ, tự hết |
+| B55 | Đang gõ trả lời mà người khác xoá thread thì ô soạn biến mất | Thread không còn để trả lời |
+| B56 | File gần 2 MB trên mạng rất chậm có thể chạm giới hạn đọc 30 giây (chưa thử) | Thử lại trên mạng tốt hơn |
+| B57 | Tài liệu có các mục giống hệt nhau: chèn đoạn ở đầu file làm khoảng 31% comment ở câu lặp báo mất vị trí (trước B46 là 7%, đo trên tài liệu giả lập) | Cố ý: thà mất vị trí còn hơn sai mục. Comment vẫn còn trong danh sách kèm câu trích |
