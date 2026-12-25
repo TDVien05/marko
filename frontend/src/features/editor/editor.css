@@ -1,0 +1,71 @@
+/* Kiểu chữ và độ rộng cột của trình sửa, chép giá trị từ backend/.../render/theme.css để giống trang đọc.
+   Đổi theme.css thì sửa cả ở đây. Không import trực tiếp vì theme.css dùng selector toàn trang. */
+.doc-editor {
+  max-width: 70ch;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 5rem;
+  color: #1f2328;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.75;
+  overflow-wrap: break-word;
+  outline: none;
+}
+.doc-editor > :first-child { margin-top: 0; }
+.doc-editor :is(h1, h2, h3, h4, h5, h6) { margin: 2em 0 0.6em; line-height: 1.3; font-weight: 650; letter-spacing: -0.01em; }
+.doc-editor h1 { font-size: 2rem; letter-spacing: -0.02em; }
+.doc-editor h2 { padding-bottom: 0.3em; border-bottom: 1px solid #d0d7de; font-size: 1.5rem; }
+.doc-editor h3 { font-size: 1.25rem; }
+.doc-editor h4 { font-size: 1.0625rem; }
+.doc-editor :is(h5, h6) { color: #57606a; font-size: 1rem; }
+.doc-editor :is(h1 + h2, h2 + h3, h3 + h4) { margin-top: 1.25em; }
+.doc-editor :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 1.1em; }
+.doc-editor a { color: #0b5cad; text-decoration: underline; text-underline-offset: 0.15em; }
+.doc-editor strong { font-weight: 650; }
+
+.doc-editor :is(ul, ol) { padding-left: 1.6em; }
+.doc-editor ul { list-style: disc; }
+.doc-editor ol { list-style: decimal; }
+.doc-editor ul ul { list-style: circle; }
+.doc-editor li { margin: 0.25em 0; }
+.doc-editor li p { margin: 0; }
+.doc-editor [data-loose] > li p { margin-bottom: 0.5em; }
+.doc-editor li :is(ul, ol) { margin: 0.25em 0 0; }
+.doc-editor ul[data-type="taskList"] { padding-left: 0.25em; list-style: none; }
+.doc-editor ul[data-type="taskList"] > li { display: flex; gap: 0.5em; }
+.doc-editor ul[data-type="taskList"] > li > div { flex: 1; min-width: 0; }
+.doc-editor ul[data-type="taskList"] input { width: 1.05em; height: 1.05em; vertical-align: -0.12em; accent-color: #0b5cad; }
+
+.doc-editor blockquote { padding: 0.1em 1em; border-left: 4px solid #d0d7de; color: #57606a; }
+.doc-editor blockquote > :last-child { margin-bottom: 0; }
+.doc-editor hr { margin: 2.25em 0; border: 0; border-top: 1px solid #d0d7de; }
+
+.doc-editor :is(code, pre) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.875em; }
+.doc-editor :not(pre) > code { padding: 0.15em 0.4em; border: 1px solid #e6e9ed; border-radius: 5px; background: #f6f8fa; }
+.doc-editor pre { padding: 1em 1.1em; overflow-x: auto; border: 1px solid #d0d7de; border-radius: 8px; background: #f6f8fa; line-height: 1.55; tab-size: 4; }
+.doc-editor pre code { font-size: 1em; }
+
+.doc-editor .tableWrapper { margin: 0 0 1.1em; overflow-x: auto; }
+.doc-editor table { min-width: 100%; margin: 0; border-collapse: collapse; font-size: 0.95em; line-height: 1.5; }
+.doc-editor :is(th, td) { position: relative; min-width: 4rem; padding: 0.5em 0.85em; border: 1px solid #d0d7de; text-align: left; vertical-align: top; }
+.doc-editor th { background: #f6f8fa; font-weight: 650; }
+.doc-editor :is(th, td) p { margin: 0; }
+.doc-editor .selectedCell::after { position: absolute; inset: 0; background: rgb(35 31 85 / 0.12); content: ""; pointer-events: none; }
+
+.doc-editor img { max-width: 100%; height: auto; }
+.doc-editor .doc-image { display: inline-block; padding: 0.4rem 0.9rem; border: 1px dashed #8c959f; border-radius: 8px; background: #f6f8fa; color: #57606a; font-size: 0.9rem; }
+
+/* Phần trình sửa giữ nguyên, không sửa được chữ bên trong */
+.doc-editor .doc-raw { margin: 0 0 1.1em; border: 1px dashed #8c959f; border-radius: 8px; background: #f6f8fa; }
+.doc-editor .doc-raw p { margin: 0; padding: 0.4rem 0.9rem 0; color: #57606a; font-size: 0.8125rem; }
+.doc-editor .doc-raw pre { max-height: 14rem; margin: 0; padding: 0.3rem 0.9rem 0.6rem; overflow: auto; border: 0; background: none; white-space: pre-wrap; }
+.doc-editor .doc-raw-inline { padding: 0.1em 0.35em; border: 1px dashed #8c959f; border-radius: 5px; background: #f6f8fa; font: 0.85em ui-monospace, Menlo, Consolas, monospace; }
+.doc-editor .ProseMirror-selectednode { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .doc-editor { padding: 1.25rem 1rem 4rem; font-size: 1rem; line-height: 1.7; }
+  .doc-editor h1 { font-size: 1.65rem; }
+  .doc-editor h2 { font-size: 1.35rem; }
+  .doc-editor h3 { font-size: 1.15rem; }
+  .doc-editor :is(th, td) { padding: 0.4em 0.65em; }
+}

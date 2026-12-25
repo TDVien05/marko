@@ -1,6 +1,6 @@
 # Sửa trực quan và đề xuất sửa: spec và kế hoạch
 
-- **Trạng thái:** đã duyệt hướng làm. Bước 1 (thử nghiệm) xong, trừ gõ tiếng Việt trên máy thật. Bước 2 (backend) xong. Chưa có giao diện.
+- **Trạng thái:** đã duyệt hướng làm. Bước 1 (thử nghiệm) xong, trừ gõ tiếng Việt trên máy thật. Bước 2 (backend) xong. Bước 3 (sửa Markdown) xong phần code, còn chờ gõ thử tiếng Việt trên máy thật.
 - **Ngày:** 2026-12-25
 - Bổ sung cho [SPEC.md](../SPEC.md) và [ARCHITECTURE.md](ARCHITECTURE.md). Mục 11 liệt kê chỗ phải sửa trong hai file đó khi duyệt.
 
@@ -142,6 +142,7 @@ Trình sửa trực quan thông thường đọc cả file rồi ghi lại cả 
 
 - Khối nào tự ghi lại mà kết quả hiển thị khác đi thì khoá, kiểm tra bằng `marked` ngay lúc mở.
 - Khoá định nghĩa footnote (`[^1]: ...`), vì `marked` không hiểu cú pháp này.
+- Quy tắc gõ tắt của thư viện biến `1 * 2 * 3` thành chữ nghiêng. Chỉ nhận `*chữ*` khi sát dấu sao không có dấu cách.
 - Thư viện không escape cú pháp ở **đầu dòng** (`# `, `- `, `1. `, `---`, `|`, thụt 4 dấu cách). Marko phải tự làm, nếu không câu bắt đầu bằng "1. " sẽ biến thành danh sách.
 - Khi đánh dấu đậm hoặc nghiêng, đẩy dấu câu và khoảng trắng ở hai mép ra ngoài. `**(chữ),**sau` không phải chữ đậm trong Markdown.
 - Địa chỉ ảnh cũng phải lọc như link. Thư viện để nguyên `javascript:` trong `src` (không chạy được, nhưng không nên có).
@@ -237,7 +238,7 @@ alter table threads
 |---|---|---|
 | 1. Thử nghiệm (xong, trừ gõ tay) | Sửa Markdown theo khối, gắn vị trí cho HTML, tìm đoạn đề xuất, bộ gõ, tốc độ. Không có giao diện hoàn chỉnh | Có số đo cho từng mục và quyết định giữ hay đổi thư viện |
 | 2. Backend (xong) | `base`, xem trước, đề xuất, chấp nhận, từ chối, thông báo | Test API đạt với bốn vai: chưa đăng nhập, người ngoài, member, admin |
-| 3. Sửa Markdown | Trình sửa, nháp, lưu, xung đột, xem trước, mã nguồn | Phát hành được cho Markdown |
+| 3. Sửa Markdown (xong, trừ gõ tay) | Trình sửa, nháp, lưu, xung đột, xem trước, mã nguồn | Phát hành được cho Markdown |
 | 4. Đề xuất sửa | Gửi, hiển thị, chấp nhận và từ chối với Markdown | Member đề xuất, admin bấm một nút là có version mới |
 | 5. Sửa HTML | Sửa trong iframe, đề xuất với HTML | Mọi mục nghiệm thu đạt |
 | 6. P1 | Các mục P1 | Từng mục có test |
@@ -246,23 +247,23 @@ Tới bước 5, HTML chỉ sửa được qua mã nguồn và đề xuất trê
 
 **Nghiệm thu P0**
 
-- [ ] Mở rồi lưu mà không sửa: không có version mới.
-- [ ] Sửa một chữ trong một đoạn: file tải về chỉ khác ở đoạn đó. Thử với frontmatter, HTML thô, footnote, bảng, tiếng Việt và HTML có script.
+- [x] Mở rồi lưu mà không sửa: không có version mới. (Markdown)
+- [ ] Sửa một chữ trong một đoạn: file tải về chỉ khác ở đoạn đó. Thử với frontmatter, HTML thô, footnote, bảng, tiếng Việt và HTML có script. (Markdown đạt, còn HTML)
 - [ ] Gõ tiếng Việt đúng dấu trên Windows, Android và iPhone.
 - [ ] Member đề xuất, admin chấp nhận: có version mới, thread ghi "Đã chấp nhận", đậm và nghiêng xung quanh còn nguyên.
 - [ ] Đoạn gốc đã bị sửa trước khi chấp nhận: tài liệu không tự đổi, trình sửa mở ra.
 - [ ] Member gọi thẳng API lưu, xem trước, chấp nhận, từ chối: 403. Người ngoài: 404.
 - [ ] Đề xuất chứa `<script>`, `<img onerror>` hoặc cú pháp Markdown: hiện thành chữ trong tài liệu.
-- [ ] Bộ file tấn công không chạy được code trong trình sửa Markdown, bản sửa HTML và bản xem trước.
+- [ ] Bộ file tấn công không chạy được code trong trình sửa Markdown, bản sửa HTML và bản xem trước. (Trình sửa Markdown đạt)
 - [ ] Hai admin cùng lưu hoặc cùng chấp nhận một đề xuất: chỉ một request thành công.
-- [ ] Gửi lại sau lỗi mạng: chỉ có một version.
-- [ ] Tắt tab giữa chừng hoặc hết phiên: nháp còn nguyên.
+- [x] Gửi lại sau lỗi mạng: chỉ có một version. (Markdown)
+- [x] Tắt tab giữa chừng hoặc hết phiên: nháp còn nguyên. (Markdown)
 - [ ] Lưu 5 lần liên tiếp: người đã góp ý có một thông báo version chưa đọc và tối đa một email.
-- [ ] Trình sửa và đề xuất dùng được bằng bàn phím và ở 375px.
+- [ ] Trình sửa và đề xuất dùng được bằng bàn phím và ở 375px. (Trình sửa Markdown đạt ở 375px, phím tắt có test)
 
 ## 11. Tài liệu phải sửa khi duyệt
 
-SPEC.md và ARCHITECTURE.md đã sửa phần backend ở bước 2. Còn lại: route `/edit`, message mới của viewer (bước 3, 5) và trang quyền riêng tư.
+SPEC.md và ARCHITECTURE.md đã sửa phần backend ở bước 2. Route `/edit` và trang quyền riêng tư đã sửa ở bước 3. Còn lại: message mới của viewer (bước 5).
 
 - **SPEC.md:** bỏ "Sửa nội dung ngay trên web" và "Suggest edit" khỏi mục Ngoài phạm vi; định nghĩa Version; bảng quyền; thêm yêu cầu EDIT và SUG, route, API, bảng `threads`, giới hạn tần suất, trường hợp biên.
 - **ARCHITECTURE.md:** endpoint, kiểu `Thread`, mã `VERSION_CONFLICT`, bản sửa HTML và message mới, quy tắc thông báo. Sửa cùng thay đổi code.
@@ -279,7 +280,7 @@ Kết luận: **giữ thiết kế và giữ Tiptap 3.35** (dùng `marked` 17.0.
 | Chèn một từ vào khối bất kỳ | 16.767/16.805 đúng (99,8%) |
 | Gõ 32 mẫu ký tự đặc biệt ở 6 vị trí | Sau khi vá: mọi mẫu đều ra chữ thường, trừ URL trần tự thành link như dự kiến. `<script>` và `onerror` ra chữ thường |
 | Đậm, nghiêng trên vùng tròn từ | 1.570/1.570 đúng |
-| Đậm, nghiêng khi mép vùng chọn là dấu câu hoặc khoảng trắng | Sai 7,6%, xử lý bằng quy tắc đẩy dấu câu ở mục 5 (chưa viết) |
+| Đậm, nghiêng khi mép vùng chọn là dấu câu hoặc khoảng trắng | Sai 7,6%, xử lý bằng quy tắc đẩy dấu câu ở mục 5. Đo lại ở bước 3 trên vùng chọn có mép bất kỳ: sai 4/4.466 mỗi loại đậm, nghiêng, gạch ngang |
 | Tìm lại đoạn đề xuất, cùng version | 10.856 lần: 0 sai chỗ, 9 không tìm được, 951 nằm trong khối khoá nên admin làm tay |
 | Gắn vị trí vào HTML | 35/35 file giữ nguyên DOM, 2.325 vùng ánh xạ không sai, 93% chữ sửa được |
 | File Markdown tấn công | Không có script chạy, không có request ra ngoài |

@@ -43,6 +43,7 @@ export function PrivacyPage() {
           <li><strong>marko_session:</strong> giữ bạn đăng nhập, hết hạn sau 30 ngày không dùng.</li>
           <li><strong>marko_oauth:</strong> bảo vệ bước đăng nhập Google, hết hạn sau 10 phút.</li>
           <li><strong>Bản nháp comment</strong> nằm trong bộ nhớ của trình duyệt cho đến khi bạn gửi hoặc xóa nó.</li>
+          <li><strong>Bản nháp khi sửa tài liệu</strong> chứa toàn bộ nội dung tài liệu, nằm trong bộ nhớ của trình duyệt cho đến khi bạn lưu hoặc bỏ nó. Đăng xuất không xóa bản nháp, nên hãy bỏ nháp trước khi rời máy dùng chung.</li>
         </ul>
         <p>Marko không dùng cookie quảng cáo hay công cụ theo dõi.</p>
       </Section>
