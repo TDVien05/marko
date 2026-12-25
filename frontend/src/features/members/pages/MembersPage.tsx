@@ -11,10 +11,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { LoadingState, QueryError } from "@/components/states"
 import { PersonAvatar } from "@/components/PersonAvatar"
 import { useMe } from "@/features/auth/api"
-import { InvitePanel } from "@/features/invitations/components/InvitePanel"
+import { InviteForm, SentInvitations } from "@/features/invitations/components/InvitePanel"
 import { useProjectContext } from "@/features/projects/useProjectContext"
 import { errorMessage, ApiError } from "@/lib/api"
-import { formatDateTime } from "@/lib/format"
+import { formatDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import type { Member, Role } from "@/lib/types"
 import { useChangeRole, useMembers, useRemoveMember } from "../api"
 
@@ -36,13 +37,14 @@ export function MembersPage() {
     })
 
   return (
-    <div className="space-y-10">
+    <div className={cn("grid items-start gap-8", isAdmin && "xl:grid-cols-[minmax(0,1fr)_20rem] xl:grid-rows-[auto_1fr]")}>
       <title>{`Thành viên | ${project.name} | Marko`}</title>
-      <section aria-labelledby="members-h" className="space-y-2">
+      <section aria-labelledby="members-h" className="space-y-3 xl:col-start-1 xl:row-start-1">
         <h2 id="members-h" className="text-lg font-medium">Thành viên ({q.data?.length ?? project.memberCount})</h2>
         {q.isPending ? <LoadingState label="Đang tải thành viên…" />
           : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} />
           : (
+            <div className="overflow-hidden rounded-xl border bg-card [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -59,7 +61,7 @@ export function MembersPage() {
                       <Item size="sm" className="gap-3 border-0 p-0">
                         <ItemMedia className="hidden sm:flex"><PersonAvatar name={m.name} url={m.avatarUrl} className="shrink-0" /></ItemMedia>
                         <ItemContent className="min-w-0 gap-0">
-                          <ItemTitle className="flex-wrap font-medium break-words">{m.name}{m.id === me?.id && <span className="font-normal text-muted-foreground">(bạn)</span>}</ItemTitle>
+                          <ItemTitle className="flex-wrap font-medium break-words"><span>{m.name}{m.id === me?.id && <span className="font-normal text-muted-foreground"> (bạn)</span>}</span></ItemTitle>
                           <ItemDescription className="line-clamp-none text-xs wrap-anywhere sm:text-sm">{m.email.split("@")[0]}<wbr />@{m.email.split("@")[1]}</ItemDescription>
                         </ItemContent>
                       </Item>
@@ -75,7 +77,7 @@ export function MembersPage() {
                         </Select>
                       ) : <Badge variant="outline">{roleLabel(m.role)}</Badge>}
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell text-muted-foreground">{formatDateTime(m.joinedAt)}</TableCell>
+                    <TableCell className="hidden sm:table-cell text-muted-foreground">{formatDate(m.joinedAt)}</TableCell>
                     {isAdmin && (
                       <TableCell>
                         {m.id !== me?.id && (
@@ -89,10 +91,12 @@ export function MembersPage() {
                 ))}
               </TableBody>
             </Table>
+            </div>
           )}
       </section>
 
-      {isAdmin && <InvitePanel projectId={project.id} />}
+      {isAdmin && <InviteForm projectId={project.id} className="xl:col-start-2 xl:row-span-2 xl:row-start-1" />}
+      {isAdmin && <SentInvitations projectId={project.id} className="xl:col-start-1 xl:row-start-2" />}
 
       <AlertDialog open={!!toRemove} onOpenChange={(o) => { if (!o) { setToRemove(null); remove.reset() } }}>
         <AlertDialogContent>

@@ -9,8 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { CommentItem } from "@/features/comments/components/CommentItem"
 import { Composer } from "@/features/comments/components/Composer"
 import { useReply, useResolveThread } from "@/features/comments/api"
-import { activeMentionIds, newDraft } from "@/features/comments/lib/drafts"
-import { clearDraft } from "@/features/comments/lib/drafts"
+import { activeMentionIds, clearDraft, newDraft } from "@/features/comments/lib/drafts"
 import { useDraft } from "@/features/comments/useDraft"
 import { copyToClipboard } from "@/lib/clipboard"
 import { errorMessage } from "@/lib/api"
@@ -45,8 +44,8 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
         if (!e.currentTarget.contains(t) || t.closest("button, a, [data-slot=composer]")) return
         onSelect(thread.id)
       }} aria-current={selected || undefined}>
-      {/* Thread đang chọn: vạch bút dạ dày bên trái và viền mực, không chỉ đổi màu nền. */}
-      <Card className={cn("gap-3 py-3 shadow-none", selected && "border-l-8 border-primary border-l-marker")}>
+      {/* Thread đang chọn: viền mực 2px (ring nên không lệch layout), không chỉ đổi màu nền. */}
+      <Card className={cn("gap-3 py-3 shadow-none transition-colors", selected ? "border-primary ring-1 ring-primary" : "cursor-pointer hover:border-input")}>
         <CardHeader className="gap-2 px-3">
             {thread.anchor ? (
               <>
@@ -62,7 +61,7 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
                 )}
                 <Button type="button" variant="secondary" onClick={(e) => { e.stopPropagation(); onSelect(thread.id) }}
                   aria-label={`Đến đoạn được comment: ${thread.anchor.exact.slice(0, 80)}`}
-                  className="h-auto min-h-11 w-full justify-start rounded-md bg-marker/30 px-2 py-1.5 text-left font-normal whitespace-normal hover:bg-marker/45 lg:min-h-0">
+                  className={cn("h-auto min-h-11 w-full justify-start rounded-md px-2 py-1.5 text-left font-normal whitespace-normal lg:min-h-0", selected ? "bg-marker hover:bg-marker" : "bg-marker/30 hover:bg-marker/45")}>
                   <span className="line-clamp-3 min-w-0 break-words">{thread.anchor.exact}</span>
                 </Button>
               </>
@@ -76,12 +75,12 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
         <CardContent className="flex flex-col gap-3 px-3">
           {comments.map((c) => <CommentItem key={c.id} comment={c} docId={docId} members={members} meId={meId} isAdmin={isAdmin} readOnly={readOnly} />)}
         </CardContent>
-        <CardFooter className="flex-wrap gap-1 px-3" onClick={(e) => e.stopPropagation()}>
+        <CardFooter className="flex-wrap gap-1 px-2" onClick={(e) => e.stopPropagation()}>
           {!readOnly && <ReplyBox thread={thread} docId={docId} meId={meId} members={members} />}
           <div className="ml-auto flex gap-1">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-11 lg:size-9" aria-label="Sao chép link" onClick={async () => {
+                <Button variant="ghost" size="icon" className="size-11 text-muted-foreground hover:text-foreground lg:size-9" aria-label="Sao chép link" onClick={async () => {
                   const ok = await copyToClipboard(`${window.location.origin}/p/${projectId}/d/${docId}?thread=${thread.id}`)
                   if (ok) toast.success("Đã sao chép link thread"); else toast.error("Không sao chép được link")
                 }}>
@@ -91,7 +90,7 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
               <TooltipContent>Sao chép link</TooltipContent>
             </Tooltip>
             {!readOnly && (
-              <Button variant="ghost" size="sm" className="h-11 lg:h-9" disabled={resolve.isPending}
+              <Button variant="ghost" size="sm" className="h-11 font-normal text-muted-foreground hover:text-foreground lg:h-9" disabled={resolve.isPending}
                 onClick={() => resolve.mutate({ id: thread.id, resolved: !resolved }, {
                   onSuccess: () => toast.success(resolved ? "Đã mở lại thread" : "Đã resolve thread"),
                   onError: (e) => toast.error(errorMessage(e)),
@@ -114,7 +113,7 @@ function ReplyBox({ thread, docId, meId, members }: { thread: Thread; docId: str
 
   if (!open) {
     return (
-      <Button variant="ghost" size="sm" className="h-11 lg:h-9" onClick={() => { setOpen(true); setJustFocus(true) }}>
+      <Button variant="ghost" size="sm" className="h-11 font-normal text-muted-foreground hover:text-foreground lg:h-9" onClick={() => { setOpen(true); setJustFocus(true) }}>
         <CornerDownRight aria-hidden /> Trả lời
       </Button>
     )

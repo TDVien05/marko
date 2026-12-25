@@ -197,7 +197,7 @@ for (const width of [320, 768, 1024, 1920]) {
         const { ctx, page, expectNoErrors } = await openPublic(browser, { width, height: 900 })
         try {
           await page.goto(path)
-          // /login dùng CardTitle role="heading" aria-level=1 (không phải thẻ h1), nên tìm theo role.
+          // /login cũng có h1 thật (AuthLayout), tìm theo role như các trang khác.
           await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible()
           await expectNoHorizontalScroll(page)
           expectNoErrors()
@@ -208,6 +208,44 @@ for (const width of [320, 768, 1024, 1920]) {
     }
   })
 }
+
+test.describe("trang đăng nhập 1440px", () => {
+  test("gửi trống: báo lỗi, focus ô email, gõ vào thì lỗi biến mất", async ({ browser }) => {
+    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 })
+    try {
+      await page.goto("/login")
+      const email = page.getByLabel("Email", { exact: true })
+      await page.getByRole("button", { name: "Gửi link đăng nhập", exact: true }).click()
+      await expect(page.getByText("Hãy nhập email của bạn.")).toBeVisible()
+      await expect(email).toBeFocused()
+      await expect(email).toHaveAttribute("aria-invalid", "true")
+
+      await email.fill("a")
+      await expect(page.getByText("Hãy nhập email của bạn.")).toBeHidden()
+      await expect(email).not.toHaveAttribute("aria-invalid", "true")
+      expectNoErrors()
+    } finally {
+      await ctx.close()
+    }
+  })
+})
+
+test.describe("mục lục trang pháp lý 1440px", () => {
+  test("/privacy: bấm mục 3 thì mục đó được focus và nằm trong viewport", async ({ browser }) => {
+    const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 })
+    try {
+      await page.goto("/privacy")
+      await expect(page.getByRole("heading", { level: 1, name: "Chính sách quyền riêng tư" })).toBeVisible()
+      const toc = page.getByRole("navigation", { name: "Mục lục" })
+      await toc.getByRole("link", { name: /^3\./ }).click()
+      await expect(page.locator("#muc-3")).toBeFocused()
+      await expect(page.locator("#muc-3")).toBeInViewport()
+      expectNoErrors()
+    } finally {
+      await ctx.close()
+    }
+  })
+})
 
 test.describe("trang chủ 375px", () => {
   test("menu mở, Escape đóng và trả focus, link đóng menu và focus mục đích", async ({ browser }) => {

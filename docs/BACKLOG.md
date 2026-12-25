@@ -180,3 +180,7 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 | B59 | Frontmatter có khoá chứa dấu cách hoặc tiếng Việt (`date created:`, `tiêu đề:`) hiện ra như nội dung | Không mất chữ, admin đổi được tiêu đề |
 | B60 | Khối `Deadline: …` viết sát giữa hai dòng `---` đầu file vẫn bị ẩn | Trùng dạng với frontmatter thật, không phân biệt được |
 | B61 | Gửi comment lúc mất mạng chỉ thấy đang gửi, không báo mất mạng | Có mạng lại thì tự gửi đúng một lần |
+| B62 | Vừa sửa tiêu đề được góp ý vừa thêm mục mới cùng mẫu lên đầu trong một lần upload thì comment vẫn nhảy sang mục mới (`fuzzy` không qua luật B58) | Cần hai việc cùng lúc ở mục trên cùng. Nên làm trước các mục P2 khác |
+| B63 | Xoá thread đang mở rồi gửi comment mới thì hiện nhầm "Không tìm thấy thread này" | Comment vẫn được lưu |
+| B64 | Comment vừa gửi có thể biến mất khoảng 12 giây nếu lượt tải thread trước đó về muộn | Dữ liệu đã lưu, tự hiện lại |
+| B65 | Xoá câu được góp ý mà câu y hệt còn ở mục khác thì đôi khi comment nhảy sang đó (1–8% trên tài liệu giả lập) | Không phân biệt được với đoạn được chuyển chỗ |

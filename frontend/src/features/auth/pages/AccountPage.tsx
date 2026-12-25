@@ -21,8 +21,10 @@ export function AccountPage() {
     <>
       <title>Tài khoản | Marko</title>
       <h1 className="text-[1.75rem] leading-9 font-medium">Tài khoản</h1>
-      <div className="mt-6 divide-y [&>*:first-of-type]:pt-0">
+      <div className="mt-6 divide-y rounded-xl border bg-card">
         <ProfileForm me={me} />
+      </div>
+      <div className="mt-6 divide-y rounded-xl border border-destructive/40 bg-card">
         <DeleteSection me={me} />
       </div>
     </>
@@ -41,9 +43,10 @@ function ProfileForm({ me }: { me: User }) {
     <SettingsRow id="profile-h" title="Hồ sơ" description="Tên này hiện với thành viên cùng project. Comment cũ vẫn giữ chữ @tên bạn đã gõ trước đó.">
       <form onSubmit={submit} noValidate aria-labelledby="profile-h">
         <FieldGroup className="gap-4">
-          <Field>
+          <Field data-invalid={!name.trim() || undefined}>
             <FieldLabel htmlFor="acc-name">Tên hiển thị</FieldLabel>
-            <Input id="acc-name" required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="acc-name" required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!name.trim()} aria-describedby={name.trim() ? undefined : "acc-name-error"} />
+            {!name.trim() && <FieldError id="acc-name-error">Tên không được để trống.</FieldError>}
           </Field>
           <Field>
             <FieldLabel htmlFor="acc-email">Email</FieldLabel>
@@ -85,7 +88,7 @@ function DeleteSection({ me }: { me: User }) {
 
   return (
     <SettingsRow id="delete-account-h" title="Xoá tài khoản" description="Xoá vĩnh viễn tài khoản của bạn. Không khôi phục được.">
-      <Button variant="destructive" onClick={openDialog}>Xoá tài khoản</Button>
+      <Button variant="destructive-outline" onClick={openDialog}>Xoá tài khoản</Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

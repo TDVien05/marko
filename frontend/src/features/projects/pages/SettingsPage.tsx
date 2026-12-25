@@ -21,13 +21,17 @@ export function SettingsPage() {
   const project = useProjectContext()
   const isAdmin = project.role === "admin"
   return (
-    <div className="divide-y [&>*:first-of-type]:pt-0">
+    <>
       <title>{`Cài đặt | ${project.name} | Marko`}</title>
-      {isAdmin && <GeneralForm key={project.id} project={project} />}
-      <NotificationSwitch project={project} />
-      <LeaveSection project={project} />
-      {isAdmin && <DeleteSection project={project} />}
-    </div>
+      <div className="divide-y rounded-xl border bg-card">
+        {isAdmin && <GeneralForm key={project.id} project={project} />}
+        <NotificationSwitch project={project} />
+      </div>
+      <div className="mt-6 divide-y rounded-xl border border-destructive/40 bg-card">
+        <LeaveSection project={project} />
+        {isAdmin && <DeleteSection project={project} />}
+      </div>
+    </>
   )
 }
 
@@ -55,9 +59,10 @@ export function GeneralForm({ project }: { project: Project }) {
     <Row id="general-h" title="Thông tin project" description="Mọi thành viên đều thấy tên và mô tả này.">
       <form onSubmit={submit} noValidate aria-labelledby="general-h">
           <FieldGroup className="gap-4">
-            <Field>
+            <Field data-invalid={!name.trim() || undefined}>
               <FieldLabel htmlFor="s-name">Tên project</FieldLabel>
-              <Input id="s-name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+              <Input id="s-name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!name.trim()} aria-describedby={name.trim() ? undefined : "s-name-error"} />
+              {!name.trim() && <FieldError id="s-name-error">Tên project không được để trống.</FieldError>}
             </Field>
             <Field>
               <FieldLabel htmlFor="s-desc">Mô tả</FieldLabel>
@@ -132,7 +137,7 @@ function DeleteSection({ project }: { project: Project }) {
   const [confirm, setConfirm] = useState("")
   return (
     <Row id="delete-h" title="Xoá project" description="Xoá vĩnh viễn project cùng mọi tài liệu, version và comment. Không khôi phục được.">
-      <Button variant="destructive" onClick={() => { del.reset(); setConfirm(""); setOpen(true) }}>Xoá project</Button>
+      <Button variant="destructive-outline" onClick={() => { del.reset(); setConfirm(""); setOpen(true) }}>Xoá project</Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -61,7 +61,7 @@ export function ThreadPanel(p: Props) {
   return (
     <Tabs value={p.tab} onValueChange={(v) => p.onTab(v as PanelTab)} className="flex h-full min-h-0 flex-col gap-0">
       <div className="p-2">
-        <TabsList className="group-data-[orientation=horizontal]/tabs:h-11 w-full lg:group-data-[orientation=horizontal]/tabs:h-9">
+        <TabsList className="group-data-[orientation=horizontal]/tabs:h-13 w-full lg:group-data-[orientation=horizontal]/tabs:h-9">
           <TabsTrigger value="open">Đang mở ({open.length})</TabsTrigger>
           <TabsTrigger value="resolved">Đã resolve ({resolved.length})</TabsTrigger>
         </TabsList>
@@ -77,13 +77,13 @@ export function ThreadPanel(p: Props) {
           <>
             <TabsContent value="open" className="flex flex-col gap-3">
               {!p.readOnly && (p.newDraft ? (
-                <Card role="region" aria-label="Comment mới" className="gap-3 border-primary/50 py-3 shadow-none">
+                <Card role="region" aria-label="Comment mới" className="gap-3 border-primary py-3 shadow-none ring-1 ring-primary">
                   <CardHeader className="px-3">
                     <CardTitle role="heading" aria-level={3} className="text-sm font-medium">{p.newDraft.anchor ? "Comment cho đoạn đã chọn" : "Comment cho cả tài liệu"}</CardTitle>
                   </CardHeader>
                   <CardContent className="flex flex-col gap-2 px-3">
                     {p.newDraft.anchor && (
-                      <Item asChild variant="muted" size="sm" className="gap-0 rounded-md bg-marker/30 px-2 py-1.5">
+                      <Item asChild variant="muted" size="sm" className="gap-0 rounded-md bg-marker px-2 py-1.5">
                         <blockquote><ItemContent><ItemDescription className="line-clamp-3 break-words text-foreground">{p.newDraft.anchor.exact}</ItemDescription></ItemContent></blockquote>
                       </Item>
                     )}

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { Navigate, useSearchParams } from "react-router-dom"
 import { MailCheck } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -19,13 +19,16 @@ export function LoginPage() {
   const send = useSendMagicLink()
   const [email, setEmail] = useState(params.get("email") ?? "")
   const [sentTo, setSentTo] = useState<string | null>(null)
+  const [tried, setTried] = useState(false)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const missing = tried && !email.trim()
 
   if (me.data) return <Navigate to={next} replace />
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const value = email.trim()
-    if (!value) return
+    if (!value) { setTried(true); emailRef.current?.focus(); return }
     send.mutate({ email: value, next: next === "/" ? undefined : next }, { onSuccess: () => setSentTo(value) })
   }
 
@@ -40,7 +43,7 @@ export function LoginPage() {
             </p>
           </AlertDescription>
         </Alert>
-        <Button variant="outline" className="h-11 w-full sm:h-9" onClick={() => { setSentTo(null); send.reset() }}>Dùng email khác</Button>
+        <Button variant="outline" className="h-11 w-full" onClick={() => { setSentTo(null); send.reset() }}>Dùng email khác</Button>
       </AuthLayout>
     )
   }
@@ -54,7 +57,7 @@ export function LoginPage() {
       )}
       {config.data?.google && (
         <>
-          <Button asChild variant="outline" className="h-11 w-full sm:h-9">
+          <Button asChild variant="outline" className="h-11 w-full">
             <a href={`/api/auth/google?next=${encodeURIComponent(next)}`}>
               <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
                 <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9z" />
@@ -65,22 +68,24 @@ export function LoginPage() {
               Tiếp tục với Google
             </a>
           </Button>
-          <FieldSeparator className="[&_[data-slot=field-separator-content]]:bg-card">hoặc</FieldSeparator>
+          <FieldSeparator>hoặc</FieldSeparator>
         </>
       )}
       <form onSubmit={submit} noValidate>
         <FieldGroup className="gap-4">
-          <Field data-invalid={send.isError || undefined}>
+          <Field data-invalid={missing || send.isError || undefined}>
             <FieldLabel htmlFor="email">Email</FieldLabel>
-            <Input id="email" type="email" autoComplete="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-              aria-invalid={send.isError} aria-describedby={send.isError ? "email-error" : "email-hint"} className="h-11 sm:h-9" />
-            {send.isError ? (
+            <Input ref={emailRef} id="email" type="email" autoComplete="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={missing || send.isError} aria-describedby={missing || send.isError ? "email-error" : "email-hint"} className="h-11" />
+            {missing ? (
+              <FieldError id="email-error">Hãy nhập email của bạn.</FieldError>
+            ) : send.isError ? (
               <FieldError id="email-error">{errorMessage(send.error)}</FieldError>
             ) : (
               <FieldDescription id="email-hint">Chúng tôi gửi link đăng nhập qua email, không cần mật khẩu.</FieldDescription>
             )}
           </Field>
-          <Button type="submit" className="h-11 w-full sm:h-9" disabled={send.isPending || !email.trim()}>
+          <Button type="submit" className="h-11 w-full" disabled={send.isPending}>
             {send.isPending && <Spinner />} Gửi link đăng nhập
           </Button>
         </FieldGroup>

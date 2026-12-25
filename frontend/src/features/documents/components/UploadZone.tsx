@@ -85,15 +85,28 @@ export function UploadZone({ projectId, compact }: { projectId: string; compact:
         onDragOver={(e) => { e.preventDefault(); setOver(true) }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
-        className={cn("flex-none rounded-xl border border-input/70 transition-colors", compact ? "gap-4 p-4 sm:flex-row sm:justify-between md:px-5 md:py-4" : "py-12", over && "border-primary bg-marker/25")}
+        className={cn("flex-none transition-colors", compact
+          ? "flex-row items-center justify-between gap-3 rounded-lg border border-dashed border-input/70 px-4 py-2.5 text-left md:px-4 md:py-2.5"
+          : "rounded-xl border border-input/70 py-12", over && "border-primary bg-accent")}
       >
-        <EmptyHeader className={cn("gap-1", compact && "sm:max-w-none sm:items-start sm:text-left")}>
+        <EmptyHeader className={cn("gap-1", compact && "min-w-0 flex-1 max-w-none items-start text-left")}>
           {!compact && <EmptyMedia variant="icon"><FileUp aria-hidden /></EmptyMedia>}
-          <EmptyTitle className="text-base tracking-normal">Kéo thả file vào đây</EmptyTitle>
-          <EmptyDescription>Markdown hoặc HTML, tối đa {MAX_FILES} file mỗi lần, mỗi file 2 MB. Kéo kèm ảnh nếu tài liệu có ảnh</EmptyDescription>
+          <EmptyTitle className={cn("tracking-normal", compact ? "text-sm" : "text-base")}>
+            {compact ? <>
+              <span className="pointer-coarse:hidden">Kéo thả file .md, .html vào đây</span>
+              <span className="hidden pointer-coarse:inline">Thêm tài liệu .md hoặc .html</span>
+            </> : "Chưa có tài liệu nào"}
+          </EmptyTitle>
+          <EmptyDescription className={cn(compact && "text-xs")}>
+            {!compact && <>
+              <span className="pointer-coarse:hidden">Kéo thả file Markdown hoặc HTML vào đây, hoặc chọn file. </span>
+              <span className="hidden pointer-coarse:inline">Chọn file Markdown hoặc HTML để bắt đầu. </span>
+            </>}
+            Tối đa {MAX_FILES} file mỗi lần, mỗi file 2 MB. Chọn kèm ảnh nếu tài liệu có ảnh.
+          </EmptyDescription>
         </EmptyHeader>
-        <EmptyContent className={cn(compact && "sm:w-auto")}>
-          <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={busy} onClick={() => input.current?.click()}>Chọn file</Button>
+        <EmptyContent className={cn(compact && "w-auto shrink-0")}>
+          <Button type="button" variant={compact ? "outline" : "default"} className="h-11 sm:h-9" disabled={busy} onClick={() => input.current?.click()}>Chọn file</Button>
         </EmptyContent>
         <Input ref={input} type="file" multiple accept={`${ACCEPT},${IMAGE_ACCEPT}`} className="hidden" tabIndex={-1} aria-label="Chọn file tài liệu"
           onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; if (f.length) void start(f) }} />

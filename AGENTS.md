@@ -4,6 +4,7 @@ Web app đọc và comment tài liệu Markdown/HTML theo project.
 
 - Yêu cầu sản phẩm: [SPEC.md](SPEC.md)
 - Hợp đồng kỹ thuật (API JSON, cấu trúc code, message của viewer): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Quy tắc giao diện: [docs/DESIGN.md](docs/DESIGN.md)
 
 Đổi API hoặc message thì sửa `docs/ARCHITECTURE.md` trong cùng thay đổi.
 

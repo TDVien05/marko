@@ -3,6 +3,7 @@ import { Link } from "react-router-dom"
 import { useQueryClient } from "@tanstack/react-query"
 import { Bell } from "lucide-react"
 import { toast } from "sonner"
+import { PersonAvatar } from "@/components/PersonAvatar"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -46,14 +47,18 @@ export function NotificationBell() {
         </div>
         <ScrollArea className="[&_[data-slot=scroll-area-viewport]]:max-h-[70dvh] [&_[data-slot=scroll-area-viewport]>div]:block!">
           {q.isPending ? (
-            <div role="status" className="space-y-3 p-3"><span className="sr-only">Đang tải thông báo…</span><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>
+            <div role="status" className="divide-y"><span className="sr-only">Đang tải thông báo…</span>
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex gap-3 px-4 py-3"><Skeleton className="size-8 shrink-0 rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div></div>
+              ))}
+            </div>
           ) : q.isError && !q.data ? (
             <div role="alert" className="space-y-2 p-4 text-sm">
               <p>Không tải được thông báo.</p>
               <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => q.refetch()}>Thử lại</Button>
             </div>
           ) : items.length === 0 ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">Chưa có thông báo nào.</p>
+            <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground"><Bell aria-hidden className="size-6" /><p>Chưa có thông báo nào.</p></div>
           ) : (
             <ul className="divide-y">
               {items.map((n) => (
@@ -61,7 +66,7 @@ export function NotificationBell() {
                   <Link
                     to={notificationPath(n)}
                     state={{ fromNotification: true }}
-                    className={cn("block min-h-11 px-3 py-3 text-sm hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none", !n.read && "bg-accent/30")}
+                    className={cn("flex min-h-11 gap-3 px-4 py-3 text-sm outline-none hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50", !n.read && "bg-accent/40")}
                     onClick={() => {
                       setOpen(false)
                       if (!n.read) mark.mutate({ ids: [n.id] })
@@ -69,12 +74,15 @@ export function NotificationBell() {
                       qc.invalidateQueries({ queryKey: documentKey(n.documentId) })
                     }}
                   >
-                    <span className={cn("block", !n.read && "font-medium")}>
-                      {!n.read && <span className="marker mr-2 text-xs font-semibold">Chưa đọc</span>}
-                      {notificationText(n)}
+                    <PersonAvatar name={n.actor?.name ?? "?"} url={n.actor?.avatarUrl} className="mt-0.5 shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className={cn("block", !n.read && "font-medium")}>
+                        {!n.read && <span className="marker mr-2 text-xs font-semibold">Chưa đọc</span>}
+                        {notificationText(n)}
+                      </span>
+                      {n.excerpt && <span className="mt-1 line-clamp-2 block text-muted-foreground">“{n.excerpt}”</span>}
+                      <span className="mt-1 flex text-xs text-muted-foreground"><span className="truncate">{n.documentTitle} · {n.projectName}</span><span className="shrink-0 whitespace-pre"> · {formatRelative(n.createdAt)}</span></span>
                     </span>
-                    {n.excerpt && <span className="mt-1 line-clamp-2 block text-muted-foreground">“{n.excerpt}”</span>}
-                    <span className="mt-1 block truncate text-xs text-muted-foreground">{n.documentTitle} · {n.projectName} · {formatRelative(n.createdAt)}</span>
                   </Link>
                 </li>
               ))}

@@ -6,6 +6,7 @@ import { useThreads } from "@/features/comments/api"
 import { useMe } from "@/features/auth/api"
 import { useMembers } from "@/features/members/api"
 import { useProject } from "@/features/projects/api"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api"
 import { ReaderView, type Pin } from "../components/ReaderView"
 
@@ -49,9 +50,17 @@ export function ReaderPage() {
   }, [docQ, setSp])
 
   const back = { backTo: `/p/${projectId}`, backLabel: "Về project" }
+  const readerLoading = (
+    <LoadingState label="Đang tải tài liệu…">
+      <div className="flex h-14 items-center border-b px-4"><Skeleton className="h-5 w-40" /></div>
+      <div className="mx-auto max-w-3xl space-y-3 p-6">
+        <Skeleton className="h-8 w-2/3" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-2/3" />
+      </div>
+    </LoadingState>
+  )
   const wrap = (el: React.ReactNode) => <div className="mx-auto max-w-3xl p-6">{el}</div>
 
-  if (docQ.isPending || projQ.isPending || membersQ.isPending || !me) return wrap(<LoadingState label="Đang tải tài liệu…" />)
+  if (docQ.isPending || projQ.isPending || membersQ.isPending || !me) return readerLoading
   if (docQ.isError) return wrap(<QueryError error={docQ.error} onRetry={() => docQ.refetch()} notFound={{ title: "Không tìm thấy tài liệu", description: "Tài liệu không tồn tại hoặc bạn không có quyền xem.", ...back }} />)
   if (projQ.isError) return wrap(<QueryError error={projQ.error} onRetry={() => projQ.refetch()} />)
   if (membersQ.isError) return wrap(<ErrorState error={membersQ.error} onRetry={() => membersQ.refetch()} />)
@@ -62,7 +71,7 @@ export function ReaderPage() {
   if (pinMissing === pinKey) {
     return wrap(<NotFoundState title={`Không có version ${vRaw}`} description="Version này không tồn tại." backTo={`/p/${projectId}/d/${docId}`} backLabel="Xem version mới nhất" />)
   }
-  if (!pin || pin.key !== pinKey) return wrap(<LoadingState label="Đang tải tài liệu…" />)
+  if (!pin || pin.key !== pinKey) return readerLoading
 
   return (
     <ReaderView key={pin.versionId} project={projQ.data} doc={docQ.data} pin={pin} me={me} members={membersQ.data}
