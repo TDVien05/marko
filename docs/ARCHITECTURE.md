@@ -17,7 +17,8 @@ backend/                  module "marko"
     auth/ project/ member/ invitation/ document/ comment/ notification/
       controller.go service.go repository.go model.go
     document/gate.go      hàng đợi và lượt render (mỗi người một lượt, chung cho upload và đọc)
-    document/render/      markdown.go html.go images.go isolate.go theme.css
+    document/preview.go   bản xem trước, giữ trong bộ nhớ
+    document/render/      markdown.go html.go edit.go images.go isolate.go theme.css
     document/viewer/      viewer.js (build từ frontend), embed.go
 frontend/
   src/app/                router, providers, layout
@@ -50,7 +51,7 @@ Cookie có `Secure` khi `APP_ORIGIN` là `https`. Redirect URI của Google: `<A
 ## 3. Quy tắc HTTP chung
 
 - JSON camelCase. Thời gian RFC 3339 UTC. Danh sách rỗng là `[]`, không phải `null`.
-- Lỗi: `{"error":{"code":"...","message":"tiếng Việt"}}`. Mã: `INVALID_INPUT` 400, `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `EMAIL_MISMATCH` 403, `ORIGIN_MISMATCH` 403, `NOT_FOUND` 404, `LAST_ADMIN` `FORMAT_MISMATCH` `NAME_REQUIRED` `CONFLICT` 409, `INVITE_GONE` `LOGIN_LINK_GONE` 410, `FILE_TOO_LARGE` 413, `UNSUPPORTED_FILE` 415, `EMPTY_DOCUMENT` 400, `RATE_LIMITED` 429, `INTERNAL` 500. Thêm: `DOCUMENT_TOO_COMPLEX` 400 (render quá hạn, quá bộ nhớ hoặc HTML lồng quá 512 cấp), `BUSY` 503 (hàng render chung đầy quá 20 giây), `CONFLICT` 409 cũng dùng khi thêm ảnh đúng lúc có version mới.
+- Lỗi: `{"error":{"code":"...","message":"tiếng Việt"}}`. Mã: `INVALID_INPUT` 400, `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `EMAIL_MISMATCH` 403, `ORIGIN_MISMATCH` 403, `NOT_FOUND` 404, `LAST_ADMIN` `FORMAT_MISMATCH` `NAME_REQUIRED` `VERSION_CONFLICT` `CONFLICT` 409, `INVITE_GONE` `LOGIN_LINK_GONE` 410, `FILE_TOO_LARGE` 413, `UNSUPPORTED_FILE` 415, `EMPTY_DOCUMENT` 400, `RATE_LIMITED` 429, `INTERNAL` 500. Thêm: `DOCUMENT_TOO_COMPLEX` 400 (render quá hạn, quá bộ nhớ hoặc HTML lồng quá 512 cấp), `BUSY` 503 (hàng render chung đầy quá 20 giây), `CONFLICT` 409 cũng dùng khi thêm ảnh đúng lúc có version mới.
 - ID sai định dạng UUID: 404.
 - `POST`, `PATCH`, `DELETE` phải có header `Origin` bằng `APP_ORIGIN`.
 - Body JSON tối đa 64 KB. Upload tối đa 2 MB nội dung file.
@@ -80,7 +81,7 @@ type Notification = {
   threadId: string | null        // null khi kind = "version"
   versionNumber: number | null   // chỉ có khi kind = "version"
   actor: Person | null           // null: tài khoản đã xoá
-  excerpt: string                // 200 ký tự đầu của comment, "" với version
+  excerpt: string                // 200 ký tự đầu của comment, hoặc của đề xuất khi không có lời giải thích; "" với version
   createdAt: string; read: boolean
 }
 type NotificationList = { unread: number; items: Notification[] }  // tối đa 50, mới nhất trước
@@ -107,6 +108,8 @@ type Comment = {
 type Thread = {
   id: string; versionId: string; versionNumber: number; anchor: Anchor | null
   resolvedAt: string | null; resolvedBy: Person | null; createdAt: string; comments: Comment[]
+  suggestion: string | null                      // nội dung thay cho anchor.exact, "" là xoá đoạn; null: thread thường
+  decision: "accepted" | "rejected" | null       // người và lúc quyết định là resolvedBy, resolvedAt
 }
 ```
 
@@ -195,7 +198,8 @@ Email trùng nhau trong một lần mời được gộp lại. Người đã l�
 
 - `upTo` là nguyên văn `items[0].createdAt` (không chuyển qua `Date`, vì sẽ mất micro giây); chỉ đánh dấu các thông báo có `createdAt <= upTo`.
 - Mỗi người có tối đa một dòng cho một comment (`unique (comment_id, user_id)`). Thông báo ghi **trong transaction** của comment hoặc version, nên lỗi ghi thì rollback cả comment.
-- Người nhận là thành viên hiện tại, khác người thực hiện. `mention`: được @mention (kể cả khi sửa comment để nhắc thêm người; dòng cũ của người đó thành chưa đọc và chưa gửi email). `reply`: tác giả khác còn sống trong thread. `thread`: người từng upload version của tài liệu. `version`: mọi tác giả comment còn sống trong tài liệu, trừ người upload; chỉ ghi khi upload version mới, không ghi khi tạo tài liệu.
+- Người nhận là thành viên hiện tại, khác người thực hiện. `mention`: được @mention (kể cả khi sửa comment để nhắc thêm người; dòng cũ của người đó thành chưa đọc và chưa gửi email). `reply`: tác giả khác còn sống trong thread. `thread`: người từng upload version của tài liệu, cộng mọi admin nếu thread là đề xuất sửa. `version`: mọi tác giả comment còn sống trong tài liệu, trừ người upload; chỉ ghi khi upload version mới, không ghi khi tạo tài liệu.
+- Người nhận còn thông báo `version` chưa đọc của tài liệu thì thông báo đó chuyển sang version mới (đổi `version_id`, `created_at`, giữ trạng thái email) thay vì thêm dòng. Lưu nhiều lần liên tiếp chỉ có một thông báo và tối đa một email cho tới khi đọc.
 - Mọi truy vấn đọc join `memberships` của chính người nhận và lọc `comments.deleted_at is null` (xoá mềm không cascade). Rời project hoặc comment bị xoá thì biến mất khỏi danh sách và `unread`; được mời lại thì thông báo cũ hiện lại.
 - Thông báo quá 90 ngày bị xoá (lúc khởi động, rồi mỗi giờ).
 
@@ -222,7 +226,9 @@ create table notifications (
 | `GET /api/documents/{id}` | | `Doc & {versions: Version[]}`, mới nhất trước |
 | `PATCH /api/documents/{id}` | `{title}` | `Doc` |
 | `DELETE /api/documents/{id}` | | 204 |
-| `POST /api/documents/{id}/versions` | multipart, field `file` | 201 `{version: Version, warnings: Warning[]}` |
+| `POST /api/documents/{id}/versions?base=<versionId>` | multipart, field `file` | 201 `{version: Version, warnings: Warning[]}`. `base` tuỳ chọn, xem "Sửa trên web" |
+| `POST /api/documents/{id}/preview?mode=view\|edit` | multipart, field `file` | 201 `{id: string, warnings: Warning[]}`. Chỉ admin |
+| `GET /api/previews/{id}/render` | | HTML. Chỉ người tạo, khi còn là admin; bản của người khác hoặc đã hết hạn: 404 |
 | `POST /api/documents/{id}/images` | multipart, field `file`, một ảnh | 200 `{warnings: Warning[]}`: cảnh báo còn lại của version mới nhất. Chỉ admin |
 | `GET /api/documents/{id}/warnings` | | 200 `{warnings: Warning[]}`. Chỉ admin |
 | `GET /api/versions/{id}/render` | | HTML |
@@ -235,19 +241,33 @@ create table notifications (
 - Tiêu đề dài hơn 200 ký tự thì cắt. Version mới không đổi tiêu đề.
 - ID heading của Markdown: chữ thường, giữ chữ Unicode (tiếng Việt) và số, khoảng trắng thành `-`, trùng thì thêm `-1`, `-2`.
 
+#### Sửa trên web
+
+- `base` là version mà người dùng bắt đầu sửa. Có `base` thì sau khi khoá dòng `documents`: nội dung trùng version mới nhất → 200 kèm version đó, không tạo mới, không thông báo (gửi lại sau lỗi mạng cũng vào nhánh này); `base` không phải version mới nhất → 409 `VERSION_CONFLICT`; còn lại → tạo version, 201. Không có `base` (upload file) thì luôn tạo version.
+- Xem trước dùng lại `prepare` (cùng kiểm tra, hàng đợi và ngân sách render với upload), có nhúng ảnh thật, không ghi database. Giới hạn 120 lần/giờ mỗi người (khoá `preview:<actor>`). Giữ trong bộ nhớ: mỗi người một bản, 10 phút, tổng 128 MB, đầy thì bỏ bản cũ nhất. Client gặp 404 thì tạo lại. Header như `/versions/{id}/render`, riêng `Cache-Control: no-store` và không có ETag.
+- `mode=edit` chỉ cho HTML (Markdown: 400). Mỗi khối chữ sửa được mang `data-marko-e="đầu:cuối"`: vị trí **nội dung** của khối trong file đã chuẩn hoá, tính theo đơn vị UTF-16 nên client cắt thẳng bằng `slice`. Client phải gửi đúng nội dung tải từ `/download` hoặc tự chuẩn hoá NFC, `\n` trước khi gửi, nếu không vị trí sẽ lệch.
+- Khối sửa được: chỉ có chữ và `b strong i em code br u s` không thuộc tính, `a` chỉ có `href`. Sau khi parse, độ dài chữ và số thẻ của khối phải khớp với lúc quét, không khớp thì khoá. `data-marko-e` có sẵn trong file bị bỏ. CSP của bản sửa chỉ cho script của Marko (`script-src` là hash).
+
 ### Comment
 
 | Endpoint | Body | Kết quả |
 |---|---|---|
 | `GET /api/documents/{id}/threads` | | `{latestVersion: number, threads: Thread[]}`, ETag và 304 |
-| `POST /api/documents/{id}/threads` | `{id, commentId, versionId, anchor, body, mentionIds}` | 201 `Thread` |
+| `POST /api/documents/{id}/threads` | `{id, commentId, versionId, anchor, suggestion?, body, mentionIds}` | 201 `Thread` |
 | `PATCH /api/threads/{id}` | `{resolved}` | `Thread` |
+| `POST /api/threads/{id}/accept?base=<versionId>` | multipart, field `file`: tài liệu đã áp dụng đề xuất | 201 `{version: Version, warnings: Warning[]}`. Chỉ admin, `base` bắt buộc |
+| `POST /api/threads/{id}/reject` | | 200 `Thread`. Chỉ admin |
 | `POST /api/threads/{id}/comments` | `{id, body, mentionIds}` | 201 `Comment` |
 | `PATCH /api/comments/{id}` | `{body, mentionIds}` | `Comment` |
 | `DELETE /api/comments/{id}` | | 204 |
 
 - Client tạo UUID. Gửi lại cùng ID, cùng tác giả, cùng thread hoặc tài liệu: trả bản đã có với 200, không gửi lại email. ID đã bị dùng ở nơi khác: 409 `CONFLICT`.
-- `body` được trim, dài 1–5.000 ký tự (Unicode code point).
+- `body` được trim, dài 1–5.000 ký tự (Unicode code point). Chỉ khi tạo thread có `suggestion` thì `body` được để trống.
+- `suggestion`: tối đa 2.000 ký tự, cần `anchor`, khác `anchor.exact`, chuẩn hoá NFC và `\n`, không trim. Không sửa được sau khi gửi.
+- `accept` tạo version (cùng quy tắc `base`, giới hạn và lỗi như `versions`) và ghi `decision`, `resolved_*` trong **một** transaction. Server không kiểm tra file có đúng bằng đề xuất hay không, vì admin vốn sửa được mọi thứ. Gửi lại lần đã thành công: 200 kèm version mới nhất.
+- Gửi lại `reject` đã thành công: 200. Các trường hợp khác mà thread đã có `decision`: 409 `CONFLICT`. Thread thường: 400.
+- Mở lại (bằng `PATCH` hoặc trả lời) thread bị từ chối thì xoá `decision`; thread đã chấp nhận giữ nguyên. Resolve thường không áp dụng đề xuất và không ghi `decision`.
+- Xoá comment mở thread mà thread còn trả lời thì `suggestion` và `decision` thành `null`.
 - Anchor: `exact` 1–2.000 đơn vị UTF-16 và không chỉ có khoảng trắng; `prefix`, `suffix` tối đa 64; `end - start` bằng độ dài UTF-16 của `exact`; không có NUL.
 - `mentionIds` của người không còn trong project bị bỏ qua.
 - Comment đã xoá không sửa được (404). Thread không còn comment nào chưa xoá thì bị xoá khỏi database.
@@ -265,7 +285,7 @@ create table notifications (
 
 ### Thứ tự khoá
 
-Project trước mọi khoá khác. `projects.Touch` là câu lệnh **đầu tiên** của transaction trong `CreateThread`, `Reply`, `comment.Edit`, `comment.Delete`, `AddVersion`, `document.Create` và `document.Delete`; xoá tài khoản khoá các project của người dùng trước (theo id), rồi mới khoá `users`. Người được nhắc cũng được lọc **sau** khoá này, nên ai vừa bị xoá thì chỉ mất lượt nhắc, comment vẫn được lưu. Hệ quả: gửi lại comment cùng ID cũng cập nhật `projects.updated_at`. Nhận lời mời đúng lúc người mời hoặc người nhận xoá tài khoản vẫn có thể deadlock; PostgreSQL huỷ một bên, trả 500, thử lại được, không hỏng dữ liệu.
+Project trước mọi khoá khác. `projects.Touch` là câu lệnh **đầu tiên** của transaction trong `CreateThread`, `Reply`, `comment.Edit`, `comment.Delete`, `AddVersion` (gồm cả `accept`, khoá tiếp `documents` rồi `threads`), `document.Create` và `document.Delete`; xoá tài khoản khoá các project của người dùng trước (theo id), rồi mới khoá `users`. Người được nhắc cũng được lọc **sau** khoá này, nên ai vừa bị xoá thì chỉ mất lượt nhắc, comment vẫn được lưu. Hệ quả: gửi lại comment cùng ID cũng cập nhật `projects.updated_at`. Nhận lời mời đúng lúc người mời hoặc người nhận xoá tài khoản vẫn có thể deadlock; PostgreSQL huỷ một bên, trả 500, thử lại được, không hỏng dữ liệu.
 
 ## 6. Render
 

@@ -21,7 +21,7 @@ const (
 	byComment  = "c.id=$1"
 )
 
-func (Repository) InsertThread(ctx context.Context, q db.DBTX, id, docID, versionID uuid.UUID, anchor *Anchor) (bool, error) {
+func (Repository) InsertThread(ctx context.Context, q db.DBTX, id, docID, versionID uuid.UUID, anchor *Anchor, suggestion *string) (bool, error) {
 	var a any
 	if anchor != nil {
 		b, err := json.Marshal(anchor)
@@ -30,8 +30,8 @@ func (Repository) InsertThread(ctx context.Context, q db.DBTX, id, docID, versio
 		}
 		a = b
 	}
-	tag, err := q.Exec(ctx, `insert into threads (id,document_id,version_id,anchor) values ($1,$2,$3,$4::jsonb) on conflict (id) do nothing`,
-		id, docID, versionID, a)
+	tag, err := q.Exec(ctx, `insert into threads (id,document_id,version_id,anchor,suggestion) values ($1,$2,$3,$4::jsonb,$5) on conflict (id) do nothing`,
+		id, docID, versionID, a, suggestion)
 	return tag.RowsAffected() == 1, err
 }
 
@@ -83,15 +83,38 @@ func (Repository) LockThread(ctx context.Context, q db.DBTX, id uuid.UUID) (reso
 	return resolved, err == nil, err
 }
 
+// LockSuggestion khoá dòng thread và đọc đề xuất; found=false nếu thread không còn.
+func (Repository) LockSuggestion(ctx context.Context, q db.DBTX, id uuid.UUID) (suggestion, decision *string, found bool, err error) {
+	err = q.QueryRow(ctx, `select suggestion, decision from threads where id=$1 for update`, id).Scan(&suggestion, &decision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, false, nil
+	}
+	return suggestion, decision, err == nil, err
+}
+
+// Decide ghi quyết định và resolve thread; người quyết định thay cho người resolve trước đó.
+func (Repository) Decide(ctx context.Context, q db.DBTX, id uuid.UUID, decision string, by uuid.UUID) error {
+	_, err := q.Exec(ctx, `update threads set decision=$2, resolved_at=now(), resolved_by=$3 where id=$1`, id, decision, by)
+	return err
+}
+
+// ClearSuggestion xoá nội dung đề xuất; thread còn lại như thread thường.
+func (Repository) ClearSuggestion(ctx context.Context, q db.DBTX, id uuid.UUID) error {
+	_, err := q.Exec(ctx, `update threads set suggestion=null, decision=null where id=$1`, id)
+	return err
+}
+
+// Reopen mở lại thread; đề xuất bị từ chối thì được quyết định lại, đã chấp nhận thì giữ nguyên.
 func (Repository) Reopen(ctx context.Context, q db.DBTX, id uuid.UUID) error {
-	_, err := q.Exec(ctx, `update threads set resolved_at=null, resolved_by=null where id=$1`, id)
+	_, err := q.Exec(ctx, `update threads set resolved_at=null, resolved_by=null, decision=nullif(decision, 'rejected') where id=$1`, id)
 	return err
 }
 
 func (Repository) SetResolved(ctx context.Context, q db.DBTX, id uuid.UUID, resolved bool, by uuid.UUID) (bool, error) {
 	tag, err := q.Exec(ctx, `update threads set
 		resolved_at = case when $2 then coalesce(resolved_at, now()) else null end,
-		resolved_by = case when $2 then coalesce(resolved_by, $3) else null end
+		resolved_by = case when $2 then coalesce(resolved_by, $3) else null end,
+		decision = case when $2 then decision else nullif(decision, 'rejected') end
 		where id=$1`, id, resolved, by)
 	return tag.RowsAffected() == 1, err
 }
@@ -169,7 +192,7 @@ func (Repository) FirstComment(ctx context.Context, q db.DBTX, threadID uuid.UUI
 
 // Threads tải thread, comment và mention bằng đúng ba truy vấn, không N+1.
 func (r Repository) Threads(ctx context.Context, q db.DBTX, where string, arg uuid.UUID) ([]Thread, error) {
-	rows, err := q.Query(ctx, `select t.id, t.version_id, v.number, t.anchor, t.resolved_at, ru.id, ru.name, ru.avatar_url, t.created_at
+	rows, err := q.Query(ctx, `select t.id, t.version_id, v.number, t.anchor, t.resolved_at, ru.id, ru.name, ru.avatar_url, t.suggestion, t.decision, t.created_at
 		from threads t
 		join document_versions v on v.id=t.version_id
 		left join users ru on ru.id=t.resolved_by
@@ -183,7 +206,7 @@ func (r Repository) Threads(ctx context.Context, q db.DBTX, where string, arg uu
 		var anchor []byte
 		var rid *uuid.UUID
 		var rname, ravatar *string
-		if err := rows.Scan(&t.ID, &t.VersionID, &t.VersionNumber, &anchor, &t.ResolvedAt, &rid, &rname, &ravatar, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.VersionID, &t.VersionNumber, &anchor, &t.ResolvedAt, &rid, &rname, &ravatar, &t.Suggestion, &t.Decision, &t.CreatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

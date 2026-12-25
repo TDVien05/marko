@@ -44,6 +44,11 @@ type VersionResult struct {
 	Warnings []render.Warning `json:"warnings"`
 }
 
+type PreviewResult struct {
+	ID       uuid.UUID        `json:"id"`
+	Warnings []render.Warning `json:"warnings"`
+}
+
 type WarningsResult struct {
 	Warnings []render.Warning `json:"warnings"`
 }

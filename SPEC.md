@@ -14,8 +14,7 @@ Marko là web app để một nhóm đọc và góp ý trên tài liệu Markdow
 
 ### Ngoài phạm vi MVP
 
-- Sửa nội dung tài liệu ngay trên web. Marko chỉ dùng để đọc và comment.
-- Suggest edit, con trỏ realtime của nhiều người.
+- Nhiều người cùng gõ một lúc, con trỏ realtime của nhiều người.
 - Link công khai cho người không có tài khoản.
 - Thư mục lồng nhau, tìm kiếm toàn văn, tích hợp GitHub/Slack.
 - Thanh toán, gói cước, workspace/tổ chức.
@@ -26,7 +25,7 @@ Marko là web app để một nhóm đọc và góp ý trên tài liệu Markdow
 |---|---|
 | Project | Không gian chứa tài liệu và thành viên |
 | Document | Một tài liệu trong project, có một hoặc nhiều version |
-| Version | Nội dung của một lần upload, không bao giờ bị sửa |
+| Version | Nội dung của một lần upload hoặc một lần lưu trên web, không bao giờ bị sửa |
 | Thread | Một cuộc thảo luận, gắn với một đoạn văn bản hoặc với cả tài liệu |
 | Comment | Một tin nhắn trong thread. Comment đầu tiên mở thread |
 | Anchor | Dữ liệu xác định đoạn văn bản mà thread gắn vào |
@@ -44,7 +43,9 @@ Vai trò tính theo từng project. Người tạo project tự động là admi
 | Resolve / mở lại thread | Có | Có | Không |
 | Sửa comment | Của mình | Của mình | Không |
 | Xoá comment | Tất cả | Của mình | Không |
-| Upload, đổi tên, xoá tài liệu | Có | Không | Không |
+| Đề xuất sửa | Có | Có | Không |
+| Chấp nhận, từ chối đề xuất | Có | Không | Không |
+| Upload, sửa, đổi tên, xoá tài liệu | Có | Không | Không |
 | Mời, gửi lại, thu hồi lời mời | Có | Không | Không |
 | Đổi vai trò, xoá thành viên | Có | Không | Không |
 | Đổi tên, xoá project | Có | Không | Không |
@@ -157,12 +158,16 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 
 | ID | Ưu tiên | Yêu cầu |
 |---|---|---|
-| NOTI-1 | P0 | Gửi email khi: được @mention, có trả lời trong thread mình từng tham gia, hoặc có thread mới trên tài liệu mình đã upload |
+| NOTI-1 | P0 | Gửi email khi: được @mention, có trả lời trong thread mình từng tham gia, hoặc có thread mới trên tài liệu mình đã upload. Đề xuất sửa báo cho mọi admin của project |
 | NOTI-2 | P0 | Không gửi cho chính người thực hiện. Mỗi người có tối đa một thông báo cho một comment, dù khớp nhiều điều kiện. Email gộp theo (người nhận, tài liệu): nhiều thông báo trong khoảng `NOTIFY_DELAY` thành một email, mỗi mục có link riêng |
 | NOTI-3 | P0 | Email một mục gồm người viết, tên tài liệu, đoạn trích, nội dung và link tới thread. Email gộp có tiêu đề "N thông báo mới trong tài liệu" và liệt kê tối đa 20 mục |
 | NOTI-4 | P0 | Mỗi người tắt được email của từng project. Email lời mời và đăng nhập không bị ảnh hưởng |
 | NOTI-5 | P1 | Hộp thông báo trong app (chuông): thông báo mention, trả lời, thread mới và version mới, đánh dấu đã đọc từng cái hoặc tất cả. Đã làm |
-| NOTI-6 | P1 | Báo cho người đã comment trong tài liệu khi có version mới. Đã làm |
+| NOTI-6 | P1 | Báo cho người đã comment trong tài liệu khi có version mới. Còn thông báo version chưa đọc của tài liệu đó thì cập nhật nó thay vì thêm. Đã làm |
+
+### 4.8 Sửa và đề xuất sửa trên web
+
+Yêu cầu EDIT-1 tới EDIT-14 và SUG-1 tới SUG-10 nằm ở [docs/EDITOR.md](docs/EDITOR.md). Backend đã có, giao diện chưa làm.
 
 ## 5. Màn hình
 
@@ -393,7 +398,11 @@ create table threads (
   anchor       jsonb,               -- null = comment cho cả tài liệu
   resolved_at  timestamptz,
   resolved_by  uuid references users on delete set null,
+  suggestion   text check (char_length(suggestion) <= 2000),  -- nội dung thay cho đoạn, '' = xoá đoạn, null = thread thường
+  decision     text check (decision in ('accepted', 'rejected')),
   created_at   timestamptz not null default now(),
+  check (suggestion is null or anchor is not null),
+  check (decision is null or suggestion is not null),
   -- Bảo đảm version thuộc đúng tài liệu.
   foreign key (document_id, version_id)
     references document_versions (document_id, id) on delete cascade
@@ -444,7 +453,8 @@ create table notifications (
 - **Thông báo:** ghi trong cùng transaction với comment hoặc version; mỗi người một dòng cho một comment.
 - **Xoá tài khoản:** khoá các project của mình (theo id) rồi khoá dòng user, tính lại project chỉ mình là admin, rồi xoá. Mọi transaction khác khoá project trước mọi thứ khác (`projects.Touch` là câu lệnh đầu).
 - **Đổi vai trò, xoá thành viên, rời project:** khoá dòng `projects` rồi mới đếm admin. Nếu không, hai admin rời cùng lúc sẽ để lại project không có admin.
-- **Upload version mới:** khoá dòng `documents` rồi lấy số version kế tiếp.
+- **Upload version mới:** khoá dòng `documents` rồi lấy số version kế tiếp. Lưu từ trình sửa thì kiểm tra thêm version gốc sau khi khoá.
+- **Chấp nhận đề xuất:** tạo version và đánh dấu thread cùng lúc.
 - **Tạo thread:** tạo thread, comment đầu tiên và mention cùng lúc.
 
 ## 8. API
@@ -480,14 +490,18 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 | `GET /api/documents/:id` | Member | Metadata và danh sách version |
 | `PATCH /api/documents/:id` | Admin | Đổi tiêu đề |
 | `DELETE /api/documents/:id` | Admin | Xoá |
-| `POST /api/documents/:id/versions` | Admin | Upload version mới |
+| `POST /api/documents/:id/versions` | Admin | Upload version mới. `?base=<versionId>` khi lưu từ trình sửa: 409 nếu đã có version mới hơn |
+| `POST /api/documents/:id/preview` | Admin | Tạo bản xem trước, `?mode=view` hoặc `edit` |
+| `GET /api/previews/:id/render` | Admin đã tạo | HTML của bản xem trước cho iframe |
 | `POST /api/documents/:id/images` | Admin | Upload **một** ảnh (field `file`) cho version mới nhất. Trả `{warnings}` còn lại. 415 nếu không phải PNG, JPEG, GIF, WebP (xét theo nội dung); 413 nếu quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB; 400 nếu tài liệu không dùng ảnh tên này, tên trùng thư mục hoặc quá 50 ảnh |
 | `GET /api/documents/:id/warnings` | Admin | Cảnh báo của version mới nhất, tính theo ảnh đã có |
 | `GET /api/versions/:id/render` | Member | HTML cho iframe |
 | `GET /api/versions/:id/download` | Member | File gốc, luôn là `attachment` |
 | `GET /api/documents/:id/threads` | Member | Mọi thread và comment, hỗ trợ ETag cho polling |
-| `POST /api/documents/:id/threads` | Member | Tạo thread và comment đầu |
+| `POST /api/documents/:id/threads` | Member | Tạo thread và comment đầu, có thể kèm đề xuất sửa |
 | `PATCH /api/threads/:id` | Member | `{ "resolved": true }` hoặc `false` |
+| `POST /api/threads/:id/accept` | Admin | Chấp nhận đề xuất: lưu file đã sửa thành version mới |
+| `POST /api/threads/:id/reject` | Admin | Từ chối đề xuất |
 | `POST /api/threads/:id/comments` | Member | Trả lời |
 | `PATCH /api/comments/:id` | Tác giả | Sửa |
 | `DELETE /api/comments/:id` | Tác giả hoặc admin | Xoá |
@@ -500,7 +514,7 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 | 401 | Chưa đăng nhập |
 | 403 | Là thành viên nhưng thiếu quyền, hoặc email không khớp lời mời |
 | 404 | Không tồn tại hoặc không phải thành viên |
-| 409 | `LAST_ADMIN`, `FORMAT_MISMATCH` |
+| 409 | `LAST_ADMIN`, `FORMAT_MISMATCH`, `VERSION_CONFLICT` |
 | 410 | Lời mời hết hạn, đã dùng hoặc bị thu hồi |
 | 413 | File quá lớn |
 | 415 | Loại file hoặc encoding không hỗ trợ |
@@ -513,7 +527,7 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 - **Session:** cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Request thay đổi dữ liệu phải kiểm tra header `Origin`.
 - **IDOR:** mọi truy vấn theo ID phải lần ngược về project và kiểm tra membership. `version_id` và người được mention phải thuộc đúng project.
 - **Comment:** hiển thị dạng văn bản, không render HTML. Link tự động chỉ nhận `http` và `https`.
-- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; ảnh 200/giờ mỗi người; thời gian render 2 phút/giờ mỗi người; comment 30/phút mỗi người.
+- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; ảnh 200/giờ mỗi người; xem trước 120/giờ mỗi người; thời gian render 2 phút/giờ mỗi người; comment 30/phút mỗi người.
 - **Email:** escape mọi dữ liệu do người dùng nhập, gồm tên project và tên hiển thị.
 - **Rủi ro chấp nhận:** ảnh, font và CSS ngoài khiến máy chủ bên thứ ba thấy IP người đọc. Đặt `Referrer-Policy: no-referrer` trên iframe để không lộ URL tài liệu.
 
@@ -540,6 +554,7 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Có version mới khi người khác đang đọc | Hiện thông báo "Có version mới" kèm nút tải lại, không tự đổi trang |
 | Đang gõ comment trên version vừa bị thay | Vẫn lưu với version gốc, sau đó tìm vị trí trong version mới |
 | Hai admin upload version cùng lúc | Cả hai được lưu với số version liên tiếp |
+| Hai admin cùng lưu từ trình sửa, hoặc cùng chấp nhận một đề xuất | Một người thành công, người kia nhận 409 và không mất nội dung đang sửa |
 | Bấm gửi hai lần hoặc mạng gửi lại | Cùng ID comment thì chỉ tạo một comment |
 | Tài liệu bị xoá khi đang đọc | Lần polling kế tiếp nhận `404` và hiện "Tài liệu không còn tồn tại" |
 | Người bị xoá khỏi project được mời lại | Tạo membership mới, comment cũ vẫn thuộc về họ |
