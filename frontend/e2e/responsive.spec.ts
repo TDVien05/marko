@@ -234,30 +234,59 @@ test.describe("bố cục đọc 1440px, cột đổi cỡ được", () => {
   })
 })
 
-test.describe("sidebar project", () => {
-  test("1440px: danh sách project hiện, project đang mở có aria-current", async ({ browser }) => {
+test.describe("sidebar", () => {
+  test("1440px: có mục con của project đang mở, thu gọn được và nhớ sau khi tải lại", async ({ browser }) => {
     const { ctx, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, who: "a" })
     try {
       await page.goto(`/p/${projectId}/members`)
       await expect(page.getByRole("heading", { name: /^Thành viên/ })).toBeVisible()
       const nav = page.getByRole("navigation", { name: "Danh sách project" })
-      await expect(nav).toBeVisible()
-      await expect(nav.locator(`a[href="/p/${projectId}"]`)).toHaveAttribute("aria-current", "true")
+      await expect(nav.locator(`a[href="/p/${projectId}"]`).first()).toHaveAttribute("aria-current", "true")
+      await expect(nav.getByRole("link", { name: "Thành viên", exact: true })).toHaveAttribute("aria-current", "page")
+      await expect(nav.getByRole("link", { name: "Tài liệu", exact: true })).not.toHaveAttribute("aria-current")
+
+      const toggle = page.getByRole("button", { name: "Thanh điều hướng" })
+      await toggle.click()
+      await expect(toggle).toHaveAttribute("aria-expanded", "false")
+      await page.reload()
+      await expect(toggle).toHaveAttribute("aria-expanded", "false")
+      // Thu gọn vẫn vào được cài đặt bằng icon.
+      await nav.getByRole("link", { name: "Cài đặt", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "Thông tin project" })).toBeVisible()
+      await page.keyboard.press("Control+b")
+      await expect(toggle).toHaveAttribute("aria-expanded", "true")
     } finally {
       await ctx.close()
     }
   })
 
-  test("375px: danh sách project ẩn", async ({ browser }) => {
-    const { ctx, page } = await openPage(browser, { viewport: { width: 375, height: 812 }, who: "a" })
-    try {
-      await page.goto(`/p/${projectId}`)
-      await expect(page.getByRole("heading", { name: "Tài liệu", exact: true })).toBeVisible()
-      await expect(page.getByRole("navigation", { name: "Danh sách project" })).toBeHidden()
-    } finally {
-      await ctx.close()
-    }
-  })
+  for (const width of [375, 320]) {
+    test(`${width}px cảm ứng: sidebar mở thành Sheet, chọn mục thì đóng và trả focus`, async ({ browser }) => {
+      const { ctx, page } = await openPage(browser, { viewport: { width, height: 812 }, who: "a", touch: true })
+      try {
+        await page.goto(`/p/${projectId}`)
+        await expect(page.getByRole("heading", { name: "Tài liệu", exact: true })).toBeVisible()
+        const nav = page.getByRole("navigation", { name: "Danh sách project" })
+        await expect(nav).toBeHidden()
+        const toggle = page.getByRole("button", { name: "Thanh điều hướng" })
+        await toggle.tap()
+        const sheet = page.getByRole("dialog", { name: "Điều hướng" })
+        await expect(sheet.getByRole("button", { name: /^Tài khoản của/ })).toBeVisible()
+        for (const el of await sheet.locator("a:visible, button:visible").all()) {
+          const box = (await el.boundingBox())!
+          expect(Math.min(box.width, box.height), `vùng chạm của ${await el.innerText()}`).toBeGreaterThanOrEqual(43.5)
+        }
+        await expectNoHorizontalScroll(page)
+        await nav.getByRole("link", { name: "Cài đặt", exact: true }).tap()
+        await expect(sheet).toBeHidden()
+        await expect(page.getByRole("heading", { name: "Thông tin project" })).toBeVisible()
+        await expect(toggle).toBeFocused()
+        await expectNoHorizontalScroll(page)
+      } finally {
+        await ctx.close()
+      }
+    })
+  }
 })
 
 test.describe("danh sách tài liệu 1440px", () => {

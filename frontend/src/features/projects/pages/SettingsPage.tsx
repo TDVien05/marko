@@ -23,7 +23,8 @@ export function SettingsPage() {
   return (
     <>
       <title>{`Cài đặt | ${project.name} | Marko`}</title>
-      <div className="divide-y rounded-xl border bg-card">
+      <h2 className="text-lg font-medium">Cài đặt</h2>
+      <div className="mt-3 divide-y rounded-xl border bg-card">
         {isAdmin && <GeneralForm key={project.id} project={project} />}
         <NotificationSwitch project={project} />
       </div>
