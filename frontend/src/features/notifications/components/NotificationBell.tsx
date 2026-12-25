@@ -33,7 +33,7 @@ export function NotificationBell() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" className="relative size-11 sm:size-9" aria-label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : "Thông báo"}>
+        <Button variant="ghost" className="relative size-11 sm:size-9 pointer-coarse:min-w-11" aria-label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : "Thông báo"}>
           <Bell aria-hidden />
           {unread > 0 && (
             <span aria-hidden className="marker absolute top-0.5 right-0 text-[0.7rem] leading-4 font-semibold tabular-nums">{unread > 99 ? "99+" : unread}</span>

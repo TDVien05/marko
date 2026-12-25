@@ -36,7 +36,12 @@ Vàng `marker` chỉ dùng cho: đoạn đang đọc hoặc được trích, tab
 
 ## Điều hướng và nút
 
-- Sidebar liệt kê project. Tab nằm trong một project.
+- Sidebar dùng `components/ui/sidebar` (shadcn, bản Radix), là nơi duy nhất chứa điều hướng. Không lặp lại thành tab hay menu trong trang.
+- Thứ tự: logo; "Tất cả project"; danh sách project, project đang mở có mục con Tài liệu, Thành viên, Cài đặt; chân sidebar là tài khoản và đăng xuất.
+- Từ `lg`: rộng 256, thu gọn còn 60 bằng nút ở thanh trên hoặc Ctrl+B, trạng thái lưu trong trình duyệt. Khi thu gọn chỉ còn icon kèm tooltip, và chỉ giữ project đang mở.
+- Dưới `lg`: nút ở thanh trên mở sidebar thành Sheet. Chọn mục thì Sheet đóng, focus về nút đó.
+- Mục của trang đang mở có nền `accent`, chữ đậm vừa và `aria-current="page"`. Project đang mở chỉ có chữ đậm vừa.
+- Thanh trên chỉ có nút sidebar, logo (dưới `lg`) và chuông.
 - Mỗi khối có một nút chính.
 - Nút mở thao tác xoá là `destructive-outline`. Chỉ nút xác nhận trong hộp thoại mới đỏ đặc.
 

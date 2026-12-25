@@ -1,26 +1,37 @@
 import { Link, useNavigate } from "react-router-dom"
-import { LogOut, UserRound } from "lucide-react"
+import { ChevronsUpDown, LogOut, UserRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { SidebarMenuButton } from "@/components/ui/sidebar"
 import { PersonAvatar } from "@/components/PersonAvatar"
 import { useLogout, useMe } from "@/features/auth/api"
-import { cn } from "@/lib/utils"
 
-/** compact: chỉ hiện avatar, dùng ở trang đọc để nhường chỗ cho tên tài liệu. */
+/** Mặc định nằm ở chân sidebar. compact: chỉ hiện avatar, dùng ở trang đọc (ngoài SidebarProvider). */
 export function UserMenu({ compact = false }: { compact?: boolean }) {
   const { data: me } = useMe()
   const logout = useLogout()
   const navigate = useNavigate()
   if (!me) return null
+  const label = `Tài khoản của ${me.name}`
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className={cn("h-11 gap-2 px-2 sm:h-9", compact && "min-w-11 px-1 sm:min-w-9")} aria-label={`Tài khoản của ${me.name}`}>
-          <PersonAvatar name={me.name} url={me.avatarUrl} className="size-7" />
-          {!compact && <span className="hidden max-w-32 truncate text-sm sm:inline">{me.name}</span>}
-        </Button>
+        {compact ? (
+          <Button variant="ghost" className="h-11 min-w-11 px-1 sm:h-9 sm:min-w-9 pointer-coarse:min-w-11" aria-label={label}>
+            <PersonAvatar name={me.name} url={me.avatarUrl} className="size-7" />
+          </Button>
+        ) : (
+          <SidebarMenuButton size="lg" aria-label={label}>
+            <PersonAvatar name={me.name} url={me.avatarUrl} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{me.name}</span>
+              <span className="block truncate text-xs text-muted-foreground">{me.email}</span>
+            </span>
+            <ChevronsUpDown aria-hidden />
+          </SidebarMenuButton>
+        )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent side={compact ? "bottom" : "top"} align={compact ? "end" : "start"} className="w-60">
         <DropdownMenuLabel className="font-normal">
           <div className="truncate font-medium">{me.name}</div>
           <div className="truncate text-xs text-muted-foreground">{me.email}</div>
