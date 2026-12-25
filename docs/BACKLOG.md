@@ -139,6 +139,12 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Vì sao cần:** người viết tưởng góp ý đã tới nhóm.
 - **Nghiệm thu:** cả hai nội dung đều được lưu, với comment mới lẫn trả lời. Gửi lại sau lỗi mạng vẫn không tạo trùng.
 
+### B58. Thêm mục mới cùng mẫu lên đầu thì comment ở tiêu đề mục cũ nhảy sang mục mới
+- **Mức:** P1. **Trạng thái:** xong, vòng 7.
+- **Hiện tại:** báo cáo tuần, biên bản họp hoặc bảng có mục mới chèn ngay phía trên thì comment ở "Tuần 12" chuyển sang "Tuần 13", dù "Tuần 12" còn nguyên.
+- **Vì sao cần:** thêm mục mới lên đầu là cách cập nhật thường gặp, và người đọc sẽ sửa nhầm mục.
+- **Nghiệm thu:** báo cáo tuần, biên bản họp và bảng trỏ đúng câu gốc hoặc báo mất vị trí, không trỏ sang mục mới. Test B35 và B46 vẫn đạt.
+
 ## P2 (chỉ ghi lại)
 
 | ID | Mục | Lý do để sau |
@@ -170,4 +176,7 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 | B54 | Một lần render quá hạn chặn version đó 10 phút | Bảo vệ máy chủ, tự hết |
 | B55 | Đang gõ trả lời mà người khác xoá thread thì ô soạn biến mất | Thread không còn để trả lời |
 | B56 | File gần 2 MB trên mạng rất chậm có thể chạm giới hạn đọc 30 giây (chưa thử) | Thử lại trên mạng tốt hơn |
-| B57 | Tài liệu có các mục giống hệt nhau: chèn đoạn ở đầu file làm khoảng 31% comment ở câu lặp báo mất vị trí (trước B46 là 7%, đo trên tài liệu giả lập) | Cố ý: thà mất vị trí còn hơn sai mục. Comment vẫn còn trong danh sách kèm câu trích |
+| B57 | Tài liệu có các mục giống hệt nhau: chèn đoạn ở đầu file làm khoảng 31% comment ở câu lặp báo mất vị trí (trước B46 là 7%, đo trên tài liệu giả lập). Sửa đúng câu có bản sao y hệt ở mục khác thì khoảng 59% báo mất vị trí (trước B58 là 5%) | Cố ý: thà mất vị trí còn hơn sai mục. Comment vẫn còn trong danh sách kèm câu trích |
+| B59 | Frontmatter có khoá chứa dấu cách hoặc tiếng Việt (`date created:`, `tiêu đề:`) hiện ra như nội dung | Không mất chữ, admin đổi được tiêu đề |
+| B60 | Khối `Deadline: …` viết sát giữa hai dòng `---` đầu file vẫn bị ẩn | Trùng dạng với frontmatter thật, không phân biệt được |
+| B61 | Gửi comment lúc mất mạng chỉ thấy đang gửi, không báo mất mạng | Có mạng lại thì tự gửi đúng một lần |

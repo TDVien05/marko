@@ -510,3 +510,50 @@ describe("mục lặp (B46)", () => {
     expect(resolveAnchor(NEW + src, anchor)).toEqual({ start: s + NEW.length, end: s + NEW.length + paras[1].length })
   })
 })
+
+describe("chèn mục cùng mẫu phía trên (B58)", () => {
+  // Mục cùng mẫu: cùng nhãn và cùng số dòng, khác nội dung. Mục mới chèn ngay phía trên mục cũ.
+  const doc = (ls: string[]) => ls.join("\n") + "\n"
+  // Kết quả phải là null, hoặc đúng vị trí của chính câu cũ trong văn bản mới. Không bao giờ rơi vào khối mới chèn.
+  const expectOldOrNull = (oldText: string, newText: string, exact: string, strict = false) => {
+    const s = oldText.indexOf(exact)
+    const a = createAnchor(oldText, s, s + exact.length)!
+    const r = resolveAnchor(newText, a)
+    const want = { start: newText.indexOf(exact), end: newText.indexOf(exact) + exact.length }
+    if (strict) expect(r).toEqual(want)
+    else if (r !== null) expect({ start: r.start, end: r.end, text: newText.slice(r.start, r.end) }).toEqual({ ...want, text: exact })
+  }
+
+  const INTRO = "Báo cáo tuần tổng hợp tiến độ của nhóm phát triển, gồm việc đã xong và kế hoạch tuần tới cho từng người."
+  const week = (title: string, owner: string, done: string, next: string) => [title, `Người phụ trách: ${owner}`, "Đã xong", done, "Tuần tới", next]
+  const W12 = week("Tuần 12 (16/03)", "Nguyễn An", "Sửa lỗi đăng nhập trên điện thoại", "Viết tài liệu hướng dẫn")
+  const W11 = week("Tuần 11 (09/03)", "Lê Bình", "Tối ưu tốc độ trang chủ", "Chuẩn bị bản demo")
+  const W13 = week("Tuần 13 (23/03)", "Phạm Hoa", "Thiết kế lại màn hình danh sách", "Kiểm thử hồi quy")
+  const weekOld = doc([INTRO, ...W12, ...W11])
+  const weekNew = doc([INTRO, ...W13, ...W12, ...W11])
+
+  it("báo cáo tuần: chèn Tuần 13 phía trên Tuần 12 thì anchor 'Tuần 12 (16/03)' không nhảy sang khối mới", () => {
+    expectOldOrNull(weekOld, weekNew, "Tuần 12 (16/03)")
+  })
+
+  const meet = (date: string, attendees: string, decision: string, task: string) => [`Họp ngày ${date}`, `Có mặt: ${attendees}`, "Quyết định", decision, "Việc cần làm", task]
+  const meetOld = doc([...meet("10/12/2026", "An, Bình, Lan", "Chốt ngân sách quý sau", "Lan gửi biên bản"), ...meet("03/12/2026", "An, Bình", "Hoãn lịch ra mắt", "Bình cập nhật lịch")])
+  const meetNew = doc([...meet("17/12/2026", "An, Lan", "Duyệt danh sách khách mời", "An gửi thư mời"), ...meet("10/12/2026", "An, Bình, Lan", "Chốt ngân sách quý sau", "Lan gửi biên bản"), ...meet("03/12/2026", "An, Bình", "Hoãn lịch ra mắt", "Bình cập nhật lịch")])
+
+  it("biên bản họp: chèn 'Họp ngày 17/12/2026' phía trên thì anchor 'Họp ngày 10/12/2026' không trỏ vào mục mới", () => {
+    expectOldOrNull(meetOld, meetNew, "Họp ngày 10/12/2026")
+  })
+
+  const row = (cells: string[]) => cells.join(" | ")
+  const head = row(["Trang", "Trạng thái", "Người làm"])
+  const tableOld = doc([head, row(["Trang đăng nhập", "Đang làm", "Nguyễn An"]), row(["Trang chủ", "Xong", "Lê Bình"])])
+  const tableNew = doc([head, row(["Trang đăng ký", "Đang làm", "Nguyễn An"]), row(["Trang đăng nhập", "Đang làm", "Nguyễn An"]), row(["Trang chủ", "Xong", "Lê Bình"])])
+
+  it("bảng dạng chữ: chèn dòng 'Trang đăng ký' phía trên thì anchor 'Trang đăng nhập' không trỏ vào dòng mới", () => {
+    expectOldOrNull(tableOld, tableNew, "Trang đăng nhập")
+  })
+
+  it("cùng mẫu báo cáo tuần: anchor vào câu nội dung duy nhất 'Sửa lỗi đăng nhập trên điện thoại' phải khớp đúng, không null", () => {
+    expectOldOrNull(weekOld, weekNew, "Sửa lỗi đăng nhập trên điện thoại", true)
+  })
+})

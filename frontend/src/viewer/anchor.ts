@@ -238,6 +238,8 @@ export function resolveAnchor(text: string, anchor: Anchor): Pos | null {
   if (!pick) return null
   // Còn đối thủ có ngữ cảnh nguyên vẹn một phía mà gần vị trí cũ hơn thì bên thắng có thể là mục khác trong tài liệu có mục lặp: orphan.
   if (rivals.some((r) => dist(r) < dist(pick) && isIntact(text, r.start, r.end, anchor))) return null
+  // Bản nguyên văn còn ngữ cảnh thì chỗ "đã sửa" có thể là mục mới cùng mẫu chèn ngay phía trên: không phân biệt được, orphan.
+  if (pick.place && rivals.some((r) => !r.place && isIntact(text, r.start, r.end, anchor))) return null
   if (pick.place) return similarity(exact, text.slice(pick.start, pick.end)) >= SIM_BOTH ? { start: pick.start, end: pick.end } : null
   // Bước 5: không phía ngữ cảnh nào còn nguyên mà điểm sát nhau thì orphan.
   if (pick.score < INTACT && pick.score - second < MARGIN) return null

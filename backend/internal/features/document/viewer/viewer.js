@@ -199,6 +199,7 @@
     const pick = tops.length === 1 ? best : tops.find((r) => r.place && r.start === start);
     if (!pick) return null;
     if (rivals.some((r) => dist(r) < dist(pick) && isIntact(text, r.start, r.end, anchor))) return null;
+    if (pick.place && rivals.some((r) => !r.place && isIntact(text, r.start, r.end, anchor))) return null;
     if (pick.place) return similarity(exact, text.slice(pick.start, pick.end)) >= SIM_BOTH ? { start: pick.start, end: pick.end } : null;
     if (pick.score < INTACT && pick.score - second < MARGIN) return null;
     if (len < OWN && pick.score < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor);
