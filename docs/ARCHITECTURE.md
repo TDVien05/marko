@@ -26,6 +26,7 @@ frontend/
   src/lib/                api client, tiện ích
   src/features/
     auth/ projects/ members/ invitations/ documents/ reader/ comments/
+    editor/               trình sửa Markdown, chỉ tải ở route /edit. lib/ tách khối, ghép lại, nháp
   src/viewer/             anchor.ts (hàm thuần), viewer.ts (chạy trong iframe), protocol.ts
   e2e/                    Playwright
 ```
@@ -243,6 +244,7 @@ create table notifications (
 
 #### Sửa trên web
 
+- Trình sửa Markdown (`features/editor`) chạy trong trang của app. Nội dung file chỉ vào DOM qua các loại khối đã khai báo trong `lib/extensions.ts`, không bao giờ qua `innerHTML`; HTML thô là khối khoá hiện dạng chữ. Khối không đổi được ghi lại nguyên văn. Nháp ở localStorage khoá `marko:edit:<userId>:<docId>`: `{content, baseVersionId}`.
 - `base` là version mà người dùng bắt đầu sửa. Có `base` thì sau khi khoá dòng `documents`: nội dung trùng version mới nhất → 200 kèm version đó, không tạo mới, không thông báo (gửi lại sau lỗi mạng cũng vào nhánh này); `base` không phải version mới nhất → 409 `VERSION_CONFLICT`; còn lại → tạo version, 201. Không có `base` (upload file) thì luôn tạo version.
 - Xem trước dùng lại `prepare` (cùng kiểm tra, hàng đợi và ngân sách render với upload), có nhúng ảnh thật, không ghi database. Giới hạn 120 lần/giờ mỗi người (khoá `preview:<actor>`). Giữ trong bộ nhớ: mỗi người một bản, 10 phút, tổng 128 MB, đầy thì bỏ bản cũ nhất. Client gặp 404 thì tạo lại. Header như `/versions/{id}/render`, riêng `Cache-Control: no-store` và không có ETag.
 - `mode=edit` chỉ cho HTML (Markdown: 400). Mỗi khối chữ sửa được mang `data-marko-e="đầu:cuối"`: vị trí **nội dung** của khối trong file đã chuẩn hoá, tính theo đơn vị UTF-16 nên client cắt thẳng bằng `slice`. Client phải gửi đúng nội dung tải từ `/download` hoặc tự chuẩn hoá NFC, `\n` trước khi gửi, nếu không vị trí sẽ lệch.

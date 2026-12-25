@@ -13,8 +13,9 @@ export const useDocument = (id: string) =>
 
 export const uploadDocument = (pid: string, file: File, onProgress: (r: number) => void) =>
   upload<{ document: Doc; warnings: Warning[] }>(`/api/projects/${pid}/documents`, file, onProgress)
-export const uploadVersion = (docId: string, file: File, onProgress: (r: number) => void) =>
-  upload<{ version: Version; warnings: Warning[] }>(`/api/documents/${docId}/versions`, file, onProgress)
+/** `base`: version bắt đầu sửa, để server báo xung đột. Upload file thì không gửi. */
+export const uploadVersion = (docId: string, file: File, onProgress: (r: number) => void, base?: string) =>
+  upload<{ version: Version; warnings: Warning[] }>(`/api/documents/${docId}/versions${base ? `?base=${base}` : ""}`, file, onProgress)
 
 export const getWarnings = (docId: string) => get<{ warnings: Warning[] }>(`/api/documents/${docId}/warnings`).then((r) => r.warnings)
 

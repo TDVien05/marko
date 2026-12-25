@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { ArrowLeft, Download, List, MessageSquarePlus, RefreshCw, X } from "lucide-react"
+import { ArrowLeft, Download, List, MessageSquarePlus, Pencil, RefreshCw, X } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -273,6 +273,12 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     </Button>
   )
 
+  const edit = isAdmin && doc.format === "markdown" && !pin.readOnly && !hasNewVersion && (
+    <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-10 lg:h-9">
+      <Link to={`/p/${project.id}/d/${doc.id}/edit`} aria-label="Sửa tài liệu"><Pencil aria-hidden /> <span className="hidden sm:inline">Sửa</span></Link>
+    </Button>
+  )
+
   // Nút Comment nổi cạnh vùng chọn, giới hạn trong viewport.
   let floating: { top: number; left: number } | null = null
   if (isDesktop && selection && !pin.readOnly) {
@@ -303,7 +309,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
             <h1 className="truncate text-sm font-semibold sm:text-base">{doc.title}</h1>
           </div>
           <div className="hidden shrink-0 items-center gap-1 lg:flex">
-            {versionSelect}{download}
+            {versionSelect}{download}{edit}
             <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-5" />
           </div>
           <NotificationBell />
@@ -322,7 +328,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
                 </PopoverContent>
               </Popover>
             )}
-            <ButtonGroup className="min-w-0">{versionSelect}{download}</ButtonGroup>
+            <ButtonGroup className="min-w-0">{versionSelect}{download}{edit}</ButtonGroup>
             <Button variant="outline" className="ml-auto h-10 shrink-0 max-sm:px-3" onClick={() => setSheetOpen(true)}>
               Thread ({openCount})
             </Button>
