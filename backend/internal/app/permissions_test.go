@@ -65,7 +65,7 @@ func (e *env) newFixture() *fixture {
 	f.other = e.newUser("Người ngoài")
 	e.addMember(f.pid, f.member, "member")
 	e.addMember(f.pid, f.target, "member")
-	f.docID, f.versionID = e.uploadDoc(f.admin, f.pid, "tai-lieu.md", "# Tiêu đề\n\nĐoạn văn thử nghiệm.\n")
+	f.docID, f.versionID = e.uploadDoc(f.admin, f.pid, "tai-lieu.md", "# Tiêu đề\n\nĐoạn văn thử nghiệm.\n\n![Minh hoạ](anh.png)\n")
 	f.threadID, f.commentID = e.thread(f.member, f.docID, f.versionID, "Bình luận mẫu")
 	f.replyID = uuid.New()
 	e.must(e.do(http.MethodPost, "/api/threads/"+f.threadID.String()+"/comments", f.target,
@@ -168,6 +168,15 @@ var endpoints = []endpoint{
 		return http.MethodPost, "/api/documents/" + f.docID.String() + "/versions", file{"v2.md", []byte("# Tiêu đề\n\nBản mới")}
 	}, [4]expect{anon: e401, outsider: e404, member: e403, admin: ok(201)}},
 
+	// Ảnh của tài liệu: chỉ admin. Tài liệu trong fixture dùng anh.png nên admin upload được.
+	{"POST /api/documents/{id}/images", func(f *fixture, u *user) (string, string, any) {
+		return http.MethodPost, "/api/documents/" + f.docID.String() + "/images", file{"anh.png", png(7)}
+	}, [4]expect{anon: e401, outsider: e404, member: e403, admin: ok(200)}},
+
+	{"GET /api/documents/{id}/warnings", func(f *fixture, u *user) (string, string, any) {
+		return http.MethodGet, "/api/documents/" + f.docID.String() + "/warnings", nil
+	}, [4]expect{anon: e401, outsider: e404, member: e403, admin: ok(200)}},
+
 	{"GET /api/versions/{id}/render", func(f *fixture, u *user) (string, string, any) {
 		return http.MethodGet, "/api/versions/" + f.versionID.String() + "/render", nil
 	}, [4]expect{anon: e401, outsider: e404, member: ok(200), admin: ok(200)}},
@@ -248,6 +257,13 @@ func TestLoggedInOnlyEndpoints(t *testing.T) {
 		{http.MethodGet, "/api/auth/me", nil, 200},
 		{http.MethodGet, "/api/projects", nil, 200},
 		{http.MethodPost, "/api/projects", map[string]string{"name": "Mới"}, 201},
+		{http.MethodPatch, "/api/auth/me", map[string]string{"name": "Tên mới"}, 200},
+		{http.MethodGet, "/api/auth/me/deletion", nil, 200},
+		{http.MethodGet, "/api/invitations", nil, 200},
+		{http.MethodPost, "/api/invitations/decline", map[string]string{"token": "khong-ton-tai"}, 410},
+		{http.MethodPost, "/api/invitations/" + uuid.NewString() + "/decline", nil, 404},
+		{http.MethodGet, "/api/notifications", nil, 200},
+		{http.MethodPost, "/api/notifications/read", map[string][]string{"ids": {}}, 400},
 	}
 	for _, c := range cases {
 		if got := e.do(c.method, c.path, nil, c.body); got.status != 401 || got.code() != "UNAUTHENTICATED" {
@@ -256,6 +272,10 @@ func TestLoggedInOnlyEndpoints(t *testing.T) {
 		if got := e.do(c.method, c.path, u, c.body); got.status != c.want {
 			t.Errorf("%s %s đã đăng nhập: HTTP %d %s, muốn %d", c.method, c.path, got.status, got.body, c.want)
 		}
+	}
+	// Xoá tài khoản: khách bị 401; người đã đăng nhập thì để test riêng (account_test.go) vì xoá là không đảo ngược.
+	if got := e.do(http.MethodDelete, "/api/auth/me", nil, map[string]any{"confirmEmail": u.email, "deletingIds": []string{}}); got.status != 401 || got.code() != "UNAUTHENTICATED" {
+		t.Errorf("DELETE /api/auth/me khách: HTTP %d, muốn 401", got.status)
 	}
 }
 

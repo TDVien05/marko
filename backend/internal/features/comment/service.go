@@ -16,7 +16,6 @@ import (
 	"marko/internal/features/member"
 	"marko/internal/features/notification"
 	"marko/internal/features/project"
-	"marko/internal/platform/bg"
 	"marko/internal/platform/db"
 	"marko/internal/platform/httpx"
 	"marko/internal/platform/ratelimit"
@@ -29,13 +28,12 @@ type Service struct {
 	docs     *document.Service
 	projects *project.Service
 	notifier *notification.Service
-	bg       *bg.Runner
 	limiter  *ratelimit.Limiter
 }
 
 func NewService(pool *pgxpool.Pool, members *member.Service, docs *document.Service, projects *project.Service,
-	notifier *notification.Service, runner *bg.Runner, lim *ratelimit.Limiter) *Service {
-	return &Service{pool: pool, members: members, docs: docs, projects: projects, notifier: notifier, bg: runner, limiter: lim}
+	notifier *notification.Service, lim *ratelimit.Limiter) *Service {
+	return &Service{pool: pool, members: members, docs: docs, projects: projects, notifier: notifier, limiter: lim}
 }
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
@@ -84,10 +82,6 @@ func (s *Service) allow(actor uuid.UUID) error {
 		return httpx.RateLimited()
 	}
 	return nil
-}
-
-func (s *Service) notify(ev notification.Event) {
-	s.bg.Go("notify-comment", time.Minute, func(ctx context.Context) { s.notifier.Notify(ctx, ev) })
 }
 
 func (s *Service) List(ctx context.Context, actor, docID uuid.UUID) (ThreadList, error) {
@@ -139,11 +133,16 @@ func (s *Service) CreateThread(ctx context.Context, actor httpx.Principal, docID
 	} else if !ok {
 		return t, false, httpx.Invalid("Version không thuộc tài liệu này.")
 	}
-	if mentions, err = s.members.FilterMembers(ctx, s.pool, pid, mentions); err != nil {
-		return t, false, err
-	}
 
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		// Khoá project trước mọi khoá khác (cùng thứ tự với xoá tài khoản). Gửi lại cùng ID cũng cập nhật updated_at.
+		if err := s.projects.Touch(ctx, tx, pid); err != nil {
+			return err
+		}
+		// Lọc sau khi khoá: người vừa bị xoá hoặc rời project chỉ mất lượt nhắc, không làm hỏng comment.
+		if mentions, err = s.members.FilterMembers(ctx, tx, pid, mentions); err != nil {
+			return err
+		}
 		inserted, err := s.repo.InsertThread(ctx, tx, in.ID, docID, in.VersionID, in.Anchor)
 		if err != nil || !inserted {
 			return err // trùng ID thread: để bên dưới phân biệt gửi lại với xung đột
@@ -158,7 +157,7 @@ func (s *Service) CreateThread(ctx context.Context, actor httpx.Principal, docID
 		if err := s.repo.AddMentions(ctx, tx, in.CommentID, mentions); err != nil {
 			return err
 		}
-		if err := s.projects.Touch(ctx, tx, pid); err != nil {
+		if err := s.notifier.RecordComment(ctx, tx, notification.Thread, in.CommentID, mentions); err != nil {
 			return err
 		}
 		created = true
@@ -187,14 +186,6 @@ func (s *Service) CreateThread(ctx context.Context, actor httpx.Principal, docID
 	if len(ts) != 1 {
 		return t, false, httpx.NotFound()
 	}
-	if created {
-		ev := notification.Event{Kind: notification.NewThread, ProjectID: pid, DocID: docID, ThreadID: in.ID,
-			CommentID: in.CommentID, ActorID: actor.ID, ActorName: actor.Name, Body: body, MentionIDs: mentions}
-		if in.Anchor != nil {
-			ev.Quote = in.Anchor.Exact
-		}
-		s.notify(ev)
-	}
 	return ts[0], created, nil
 }
 
@@ -219,7 +210,7 @@ func (s *Service) threadAccess(ctx context.Context, actor, threadID uuid.UUID) (
 }
 
 func (s *Service) Reply(ctx context.Context, actor httpx.Principal, threadID uuid.UUID, in NewReply) (c *Comment, created bool, err error) {
-	docID, pid, _, err := s.threadAccess(ctx, actor.ID, threadID)
+	_, pid, _, err := s.threadAccess(ctx, actor.ID, threadID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -237,10 +228,13 @@ func (s *Service) Reply(ctx context.Context, actor httpx.Principal, threadID uui
 	if err != nil {
 		return nil, false, err
 	}
-	if mentions, err = s.members.FilterMembers(ctx, s.pool, pid, mentions); err != nil {
-		return nil, false, err
-	}
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem CreateThread
+			return err
+		}
+		if mentions, err = s.members.FilterMembers(ctx, tx, pid, mentions); err != nil {
+			return err
+		}
 		// Khoá thread: không mất reply khi comment cuối đang bị xoá, và mở lại thread atomically.
 		resolved, found, err := s.repo.LockThread(ctx, tx, threadID)
 		if err != nil {
@@ -261,7 +255,7 @@ func (s *Service) Reply(ctx context.Context, actor httpx.Principal, threadID uui
 				return err
 			}
 		}
-		if err := s.projects.Touch(ctx, tx, pid); err != nil {
+		if err := s.notifier.RecordComment(ctx, tx, notification.Reply, in.ID, mentions); err != nil {
 			return err
 		}
 		created = true
@@ -286,17 +280,7 @@ func (s *Service) Reply(ctx context.Context, actor httpx.Principal, threadID uui
 	if c == nil {
 		return nil, false, httpx.NotFound()
 	}
-	if created {
-		s.notify(notification.Event{Kind: notification.Reply, ProjectID: pid, DocID: docID, ThreadID: threadID,
-			CommentID: in.ID, ActorID: actor.ID, ActorName: actor.Name, Body: body, MentionIDs: mentions,
-			Quote: s.quote(ctx, threadID)})
-	}
 	return c, created, nil
-}
-
-func (s *Service) quote(ctx context.Context, threadID uuid.UUID) string {
-	q, _ := s.repo.Quote(ctx, s.pool, threadID)
-	return q
 }
 
 func (s *Service) Resolve(ctx context.Context, actor, threadID uuid.UUID, resolved bool) (Thread, error) {
@@ -358,11 +342,14 @@ func (s *Service) Edit(ctx context.Context, actor httpx.Principal, commentID uui
 	if err != nil {
 		return nil, err
 	}
-	if mentions, err = s.members.FilterMembers(ctx, s.pool, pid, mentions); err != nil {
-		return nil, err
-	}
 	var added []uuid.UUID
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem CreateThread
+			return err
+		}
+		if mentions, err = s.members.FilterMembers(ctx, tx, pid, mentions); err != nil {
+			return err
+		}
 		old, deleted, found, err := s.repo.LockComment(ctx, tx, commentID)
 		if err != nil {
 			return err
@@ -388,7 +375,13 @@ func (s *Service) Edit(ctx context.Context, actor httpx.Principal, commentID uui
 		if err := s.repo.DeleteMentionsExcept(ctx, tx, commentID, mentions); err != nil {
 			return err
 		}
-		return s.repo.AddMentions(ctx, tx, commentID, added)
+		if err := s.repo.AddMentions(ctx, tx, commentID, added); err != nil {
+			return err
+		}
+		if len(added) == 0 {
+			return nil
+		}
+		return s.notifier.RecordComment(ctx, tx, notification.Mention, commentID, added)
 	})
 	if err != nil {
 		return nil, err
@@ -400,16 +393,11 @@ func (s *Service) Edit(ctx context.Context, actor httpx.Principal, commentID uui
 	if c == nil {
 		return nil, httpx.NotFound()
 	}
-	if len(added) > 0 {
-		s.notify(notification.Event{Kind: notification.Edit, ProjectID: pid, DocID: meta.DocID, ThreadID: meta.ThreadID,
-			CommentID: commentID, ActorID: actor.ID, ActorName: actor.Name, Body: body, MentionIDs: added,
-			Quote: s.quote(ctx, meta.ThreadID)})
-	}
 	return c, nil
 }
 
 func (s *Service) Delete(ctx context.Context, actor, commentID uuid.UUID) error {
-	meta, _, role, err := s.commentAccess(ctx, actor, commentID)
+	meta, pid, role, err := s.commentAccess(ctx, actor, commentID)
 	if err != nil {
 		return err
 	}
@@ -417,6 +405,9 @@ func (s *Service) Delete(ctx context.Context, actor, commentID uuid.UUID) error 
 		return httpx.Forbidden()
 	}
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem CreateThread
+			return err
+		}
 		// Khoá thread trước: reply đồng thời chờ ở đây nên không bị mất.
 		if _, found, err := s.repo.LockThread(ctx, tx, meta.ThreadID); err != nil {
 			return err

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { del, get, patch, upload } from "@/lib/api"
+import { del, errorMessage, get, patch, upload } from "@/lib/api"
 import type { Doc, DocDetail, Version, Warning } from "@/lib/types"
+import { validateImage } from "./upload"
 import { projectKey, projectsKey } from "@/features/projects/api"
 
 export const documentsKey = (pid: string) => ["documents", pid] as const
@@ -14,6 +15,24 @@ export const uploadDocument = (pid: string, file: File, onProgress: (r: number) 
   upload<{ document: Doc; warnings: Warning[] }>(`/api/projects/${pid}/documents`, file, onProgress)
 export const uploadVersion = (docId: string, file: File, onProgress: (r: number) => void) =>
   upload<{ version: Version; warnings: Warning[] }>(`/api/documents/${docId}/versions`, file, onProgress)
+
+export const getWarnings = (docId: string) => get<{ warnings: Warning[] }>(`/api/documents/${docId}/warnings`).then((r) => r.warnings)
+
+/** Upload tuần tự từng ảnh. warnings là kết quả server trả ở ảnh cuối upload được, null nếu không ảnh nào lên. */
+export async function addImages(docId: string, files: File[]): Promise<{ warnings: Warning[] | null; errors: string[] }> {
+  let warnings: Warning[] | null = null
+  const errors: string[] = []
+  for (const f of files) {
+    const invalid = validateImage(f)
+    if (invalid) { errors.push(`${f.name}: ${invalid}`); continue }
+    try {
+      warnings = (await upload<{ warnings: Warning[] }>(`/api/documents/${docId}/images`, f, () => {})).warnings
+    } catch (e) {
+      errors.push(`${f.name}: ${errorMessage(e)}`)
+    }
+  }
+  return { warnings, errors }
+}
 
 export function useInvalidateDocs(pid: string) {
   const qc = useQueryClient()

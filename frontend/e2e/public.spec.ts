@@ -143,9 +143,17 @@ test.describe("cảnh 3D ở trang chủ", () => {
   test("bút tô một lần rồi đứng yên", async ({ browser }) => {
     const { ctx, page, expectNoErrors } = await openPublic(browser, { width: 1440, height: 900 })
     try {
+      // Giữ mọi khung hình tới khi chụp xong ảnh đầu, để máy chậm không tô xong trước khi kịp chụp.
+      await page.addInitScript(() => {
+        const raf = window.requestAnimationFrame.bind(window)
+        const held: FrameRequestCallback[] = []
+        window.requestAnimationFrame = (cb) => held.push(cb)
+        Object.assign(window, { release: () => { window.requestAnimationFrame = raf; held.forEach(raf) } })
+      })
       await page.goto("/")
       await expect(scene(page)).toBeVisible()
       const start = await later(page, 0)
+      await page.evaluate(() => (window as unknown as { release: () => void }).release())
       const end = await later(page, 6000)
       expect(start.equals(end), "cảnh phải đổi trong lúc bút tô").toBe(false)
       expect(end.equals(await later(page, 700)), "tô xong phải đứng yên").toBe(true)

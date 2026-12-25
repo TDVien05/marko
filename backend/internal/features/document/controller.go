@@ -24,6 +24,8 @@ func (c *Controller) Register(mux *http.ServeMux, auth httpx.Middleware) {
 	mux.Handle("PATCH /api/documents/{id}", h(c.rename))
 	mux.Handle("DELETE /api/documents/{id}", h(c.delete))
 	mux.Handle("POST /api/documents/{id}/versions", h(c.addVersion))
+	mux.Handle("POST /api/documents/{id}/images", h(c.addImage))
+	mux.Handle("GET /api/documents/{id}/warnings", h(c.warnings))
 	mux.Handle("GET /api/versions/{id}/render", h(c.render))
 	mux.Handle("GET /api/versions/{id}/download", h(c.download))
 }
@@ -166,6 +168,40 @@ func (c *Controller) addVersion(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (c *Controller) addImage(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	actor := httpx.Actor(r).ID
+	if _, err := c.svc.access(r.Context(), actor, id, true); err != nil {
+		return err
+	}
+	name, data, err := readUpload(w, r)
+	if err != nil {
+		return err
+	}
+	out, err := c.svc.AddImage(r.Context(), actor, id, name, data)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, 200, out)
+	return nil
+}
+
+func (c *Controller) warnings(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	out, err := c.svc.Warnings(r.Context(), httpx.Actor(r).ID, id)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, 200, out)
+	return nil
+}
+
 func (c *Controller) render(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpx.PathUUID(r, "id")
 	if err != nil {
@@ -185,8 +221,10 @@ func (c *Controller) render(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
-	page, err := c.svc.Render(r.Context(), id)
+	page, err := c.svc.Render(r.Context(), httpx.Actor(r).ID, id)
 	if err != nil {
+		h.Del("ETag") // trình duyệt không được giữ lỗi rồi nhận 304
+		h.Del("Cache-Control")
 		return err
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")

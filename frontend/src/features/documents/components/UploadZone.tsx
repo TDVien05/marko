@@ -1,4 +1,5 @@
 import { useRef, useState, type DragEvent } from "react"
+import { toast } from "sonner"
 import { CircleAlert, CircleCheck, FileText, FileUp, TriangleAlert } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -10,10 +11,11 @@ import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 import { randomId } from "@/lib/format"
 import type { Warning } from "@/lib/types"
-import { uploadDocument, useInvalidateDocs } from "../api"
-import { ACCEPT, MAX_FILES, uploadErrorText, validateFile, warningText } from "../upload"
+import { addImages, uploadDocument, useInvalidateDocs } from "../api"
+import { ACCEPT, IMAGE_ACCEPT, MAX_FILES, MAX_IMAGES, imageKey, isImage, uploadErrorText, validateFile } from "../upload"
+import { UploadWarnings } from "./UploadWarnings"
 
-type Item = { id: string; name: string; status: "queued" | "uploading" | "done" | "error"; progress: number; error?: string; warnings?: Warning[] }
+type Item = { id: string; name: string; status: "queued" | "uploading" | "done" | "error"; progress: number; error?: string; docId?: string; warnings?: Warning[] }
 
 export function UploadZone({ projectId, compact }: { projectId: string; compact: boolean }) {
   const [items, setItems] = useState<Item[]>([])
@@ -24,21 +26,41 @@ export function UploadZone({ projectId, compact }: { projectId: string; compact:
 
   const patchItem = (id: string, p: Partial<Item>) => setItems((cur) => cur.map((i) => (i.id === id ? { ...i, ...p } : i)))
 
-  async function start(files: File[]) {
-    setNotice(files.length > MAX_FILES ? `Chỉ nhận tối đa ${MAX_FILES} file mỗi lần. Đã bỏ ${files.length - MAX_FILES} file.` : "")
-    const picked = files.slice(0, MAX_FILES)
-    const batch = picked.map((f) => ({ file: f, item: { id: randomId(), name: f.name, status: "queued", progress: 0 } as Item }))
+  async function start(all: File[]) {
+    const images = all.filter(isImage)
+    const files = all.filter((f) => !isImage(f))
+    const notes: string[] = []
+    if (files.length > MAX_FILES) notes.push(`Chỉ nhận tối đa ${MAX_FILES} file mỗi lần. Đã bỏ ${files.length - MAX_FILES} file.`)
+    if (images.length > MAX_IMAGES) notes.push(`Chỉ nhận tối đa ${MAX_IMAGES} ảnh mỗi lần. Đã bỏ ${images.length - MAX_IMAGES} ảnh.`)
+    if (!files.length) notes.push("Kéo kèm file .md hoặc .html, hoặc chọn Thêm ảnh ở menu của tài liệu.")
+    const pickedImages = images.slice(0, MAX_IMAGES)
+    const used = new Set<string>()
+    const batch = files.slice(0, MAX_FILES).map((f) => ({ file: f, item: { id: randomId(), name: f.name, status: "queued", progress: 0 } as Item }))
     setItems(batch.map((b) => b.item))
+    setNotice(notes.join(" "))
     for (const { file, item } of batch) {
       const invalid = validateFile(file)
       if (invalid) { patchItem(item.id, { status: "error", error: invalid }); continue }
       patchItem(item.id, { status: "uploading" })
       try {
         const r = await uploadDocument(projectId, file, (p) => patchItem(item.id, { progress: p }))
-        patchItem(item.id, { status: "done", progress: 1, warnings: r.warnings })
+        let warnings = r.warnings
+        const wanted = new Set(warnings.find((w) => w.code === "RELATIVE_IMAGES")?.names?.map(imageKey))
+        const mine = pickedImages.filter((img) => wanted.has(imageKey(img.name)))
+        mine.forEach((img) => used.add(imageKey(img.name)))
+        if (mine.length) {
+          const res = await addImages(r.document.id, mine)
+          if (res.warnings) warnings = res.warnings
+          if (res.errors.length) toast.error(res.errors.slice(0, 3).join(". "))
+        }
+        patchItem(item.id, { status: "done", progress: 1, docId: r.document.id, warnings })
       } catch (e) {
         patchItem(item.id, { status: "error", error: uploadErrorText(e) })
       }
+    }
+    if (batch.length) {
+      const unused = pickedImages.filter((img) => !used.has(imageKey(img.name))).map((img) => img.name)
+      if (unused.length) setNotice([...notes, `Ảnh không khớp tài liệu nào: ${unused.join(", ")}.`].join(" "))
     }
     invalidate()
   }
@@ -68,12 +90,12 @@ export function UploadZone({ projectId, compact }: { projectId: string; compact:
         <EmptyHeader className={cn("gap-1", compact && "sm:max-w-none sm:items-start sm:text-left")}>
           {!compact && <EmptyMedia variant="icon"><FileUp aria-hidden /></EmptyMedia>}
           <EmptyTitle className="text-base tracking-normal">Kéo thả file vào đây</EmptyTitle>
-          <EmptyDescription>Markdown hoặc HTML, tối đa {MAX_FILES} file mỗi lần, mỗi file 2 MB</EmptyDescription>
+          <EmptyDescription>Markdown hoặc HTML, tối đa {MAX_FILES} file mỗi lần, mỗi file 2 MB. Kéo kèm ảnh nếu tài liệu có ảnh</EmptyDescription>
         </EmptyHeader>
         <EmptyContent className={cn(compact && "sm:w-auto")}>
           <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={busy} onClick={() => input.current?.click()}>Chọn file</Button>
         </EmptyContent>
-        <Input ref={input} type="file" multiple accept={ACCEPT} className="hidden" tabIndex={-1} aria-label="Chọn file tài liệu"
+        <Input ref={input} type="file" multiple accept={`${ACCEPT},${IMAGE_ACCEPT}`} className="hidden" tabIndex={-1} aria-label="Chọn file tài liệu"
           onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; if (f.length) void start(f) }} />
       </Empty>
       {notice && <Alert role="status"><TriangleAlert aria-hidden /><AlertDescription>{notice}</AlertDescription></Alert>}
@@ -96,9 +118,9 @@ export function UploadZone({ projectId, compact }: { projectId: string; compact:
                   <ItemActions>{statusBadge(i)}</ItemActions>
                   {i.status === "uploading" && <ItemFooter><Progress value={i.progress * 100} aria-label={`Tiến độ upload ${i.name}`} /></ItemFooter>}
                 </Item>
-                {i.warnings?.map((w) => (
-                  <Alert key={w.code} role="status"><TriangleAlert aria-hidden /><AlertDescription>{warningText(w)}</AlertDescription></Alert>
-                ))}
+                {i.docId && i.warnings && (
+                  <UploadWarnings docId={i.docId} warnings={i.warnings} onChange={(w) => patchItem(i.id, { warnings: w })} />
+                )}
               </div>
             ))}
           </ItemGroup>

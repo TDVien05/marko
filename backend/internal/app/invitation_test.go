@@ -4,8 +4,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	"marko/internal/features/invitation"
 )
 
 type previewBody struct {
@@ -272,8 +275,8 @@ func TestPreviewStates(t *testing.T) {
 	if p.Status != "ready" || p.ProjectName != f.name || p.Role != "member" || p.InviterName == nil || *p.InviterName != "Quản trị" {
 		t.Errorf("đúng email: %+v", p)
 	}
-	if p := decode[previewBody](t, e.must(e.preview(f.inviteToken, f.member), 200)); p.Status != "already_member" || p.ProjectID != f.pid {
-		t.Errorf("đã là thành viên: %+v", p)
+	if p := decode[previewBody](t, e.must(e.preview(f.inviteToken, f.member), 200)); p.Status != "wrong_email" {
+		t.Errorf("thành viên khác mở lời mời còn chờ (B44): %+v, muốn wrong_email", p)
 	}
 	if r := e.preview("khong-ton-tai", nil); r.status != 410 || r.code() != "INVITE_GONE" {
 		t.Errorf("token lạ: HTTP %d %s, muốn 410", r.status, r.body)
@@ -316,5 +319,71 @@ func TestAcceptKeepsExistingRole(t *testing.T) {
 	e.must(e.accept(f.inviteToken, invitee), http.StatusOK)
 	if role := query[string](e, `select role from memberships where project_id=$1 and user_id=$2`, f.pid, invitee.id); role != "admin" {
 		t.Errorf("accept hạ vai trò admin xuống %q", role)
+	}
+}
+
+// Một email treo tới hết ngân sách gửi: lời mời vẫn 200, email còn lại báo send_failed và không gửi nữa.
+func TestInviteSendBudgetExceeded(t *testing.T) {
+	old := invitation.SendBudget
+	invitation.SendBudget = 500 * time.Millisecond
+	t.Cleanup(func() { invitation.SendBudget = old })
+
+	var hung string
+	e := newEnvWithMailer(t, &fakeMailer{block: func(to string) bool { return to == hung }})
+	admin := e.newUser("Quản trị")
+	pid := e.newProject(admin, "Hết ngân sách")
+	emails := []string{randEmail(), randEmail(), randEmail(), randEmail()}
+	hung = emails[1]
+
+	start := time.Now()
+	r := e.must(e.do(http.MethodPost, "/api/projects/"+pid.String()+"/invitations", admin,
+		map[string]any{"emails": emails, "role": "member"}), http.StatusOK)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("mời mất %v, ngân sách là 500ms", d)
+	}
+	results := decode[struct {
+		Results []struct {
+			Email  string `json:"email"`
+			Status string `json:"status"`
+		} `json:"results"`
+	}](t, r).Results
+	want := []string{"sent", "send_failed", "send_failed", "send_failed"}
+	if len(results) != len(want) {
+		t.Fatalf("%d kết quả, muốn %d: %+v", len(results), len(want), results)
+	}
+	for i, res := range results {
+		if res.Email != emails[i] || res.Status != want[i] {
+			t.Errorf("kết quả %d: %s %q, muốn %s %q", i, res.Email, res.Status, emails[i], want[i])
+		}
+	}
+	for i, addr := range emails {
+		if n := query[int](e, `select count(*) from invitations where project_id=$1 and email=$2`, pid, addr); n != 1 {
+			t.Errorf("email %d có %d lời mời, muốn 1", i, n)
+		}
+		if failed := query[bool](e, `select send_failed from invitations where project_id=$1 and email=$2`, pid, addr); failed != (want[i] == "send_failed") {
+			t.Errorf("email %d: send_failed=%v, không khớp trạng thái %q", i, failed, want[i])
+		}
+	}
+}
+
+// Gửi lại lỗi phải hiện sendFailed=true; gửi lại thành công thì cờ về false.
+func TestResendFailureIsReported(t *testing.T) {
+	m := &fakeMailer{}
+	e := newEnvWithMailer(t, m)
+	f := e.newFixture()
+	m.setFail(func(to string) bool { return to == f.inviteEmail })
+
+	resend := func() bool {
+		r := e.must(e.do(http.MethodPost, "/api/invitations/"+f.invID.String()+"/resend", f.admin, nil), http.StatusOK)
+		return decode[struct {
+			SendFailed bool `json:"sendFailed"`
+		}](t, r).SendFailed
+	}
+	if !resend() {
+		t.Errorf("gửi lại lỗi nhưng sendFailed=false")
+	}
+	m.setFail(nil)
+	if resend() {
+		t.Errorf("gửi lại thành công nhưng sendFailed=true")
 	}
 }

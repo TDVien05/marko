@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { LoadingState, QueryError } from "@/components/states"
 import { errorMessage } from "@/lib/api"
 import { formatDateTime } from "@/lib/format"
-import type { InviteResult, Role } from "@/lib/types"
+import type { Invitation, InviteResult, Role } from "@/lib/types"
 import { useInvitations, useInvite, useResendInvitation, useRevokeInvitation } from "../api"
 
 const statusText: Record<InviteResult["status"], string> = {
@@ -23,9 +23,9 @@ const statusText: Record<InviteResult["status"], string> = {
   send_failed: "Gửi lỗi, hãy gửi lại ở danh sách bên dưới",
 }
 
-const badges = (inv: { expired: boolean; sendFailed: boolean }) => (
+const badges = (inv: Invitation) => (
   <div className="flex flex-wrap gap-1">
-    {inv.expired ? <Badge variant="destructive">Hết hạn</Badge> : <Badge variant="secondary">Đang chờ</Badge>}
+    {inv.declined ? <Badge variant="outline">Đã từ chối</Badge> : inv.expired ? <Badge variant="destructive">Hết hạn</Badge> : <Badge variant="secondary">Đang chờ</Badge>}
     {inv.sendFailed && <Badge variant="outline">Gửi lỗi</Badge>}
   </div>
 )
@@ -97,10 +97,10 @@ export function InvitePanel({ projectId }: { projectId: string }) {
       </div>
 
       <div className="space-y-2 border-t pt-6">
-        <h3 className="font-medium">Lời mời đang chờ</h3>
+        <h3 className="font-medium">Lời mời đã gửi</h3>
         {list.isPending ? <LoadingState label="Đang tải lời mời…" />
           : list.isError ? <QueryError error={list.error} onRetry={() => list.refetch()} />
-          : list.data.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có lời mời nào. Lời mời đã gửi sẽ hiện ở đây cho tới khi được nhận.</p>
+          : list.data.length === 0 ? <p className="text-sm text-muted-foreground">Chưa có lời mời nào. Lời mời đã gửi sẽ hiện ở đây. Ai tham gia thì chuyển lên danh sách thành viên.</p>
           : (
             <Table>
               <TableHeader>
@@ -122,7 +122,9 @@ export function InvitePanel({ projectId }: { projectId: string }) {
                     <TableCell>
                       <div className="flex justify-end gap-1">
                         <Button variant="outline" size="sm" className="h-11 sm:h-8" disabled={resend.isPending} onClick={() => resend.mutate(inv.id, {
-                          onSuccess: () => toast.success(`Đã gửi lại lời mời tới ${inv.email}`),
+                          onSuccess: (r) => r.sendFailed
+                            ? toast.error(`Chưa gửi được email tới ${inv.email}. Hãy thử lại sau.`)
+                            : toast.success(`Đã gửi lại lời mời tới ${inv.email}`),
                           onError: (e) => toast.error(errorMessage(e)),
                         })}>
                           <RotateCw aria-hidden /> Gửi lại<span className="sr-only"> tới {inv.email}</span>

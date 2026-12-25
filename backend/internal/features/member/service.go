@@ -158,3 +158,14 @@ func (s *Service) lock(ctx context.Context, q db.DBTX, projectID uuid.UUID) erro
 	}
 	return nil
 }
+
+// LockProjectsOf khoá mọi project của user trong transaction của người gọi, theo thứ tự id.
+func (s *Service) LockProjectsOf(ctx context.Context, tx db.DBTX, userID uuid.UUID) error {
+	return s.repo.LockProjectsOf(ctx, tx, userID)
+}
+
+// SoleAdmin: project mà user là admin duy nhất, tách theo còn thành viên khác (blocking) hay chỉ có mình (deleting).
+// Trong transaction xoá tài khoản phải gọi sau LockProjectsOf để đọc dữ liệu mới.
+func (s *Service) SoleAdmin(ctx context.Context, q db.DBTX, userID uuid.UUID) (blocking, deleting []ProjectRef, err error) {
+	return s.repo.SoleAdmin(ctx, q, userID)
+}

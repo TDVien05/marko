@@ -25,9 +25,10 @@ import (
 )
 
 type App struct {
-	Handler http.Handler
-	bg      *bg.Runner
-	stop    context.CancelFunc
+	Handler  http.Handler
+	bg       *bg.Runner
+	stop     context.CancelFunc
+	notifier *notification.Service
 }
 
 // New dựng toàn bộ ứng dụng. Gọi Close khi tắt để chờ email nền và dừng các vòng dọn dẹp.
@@ -43,10 +44,14 @@ func New(cfg config.Config, pool *pgxpool.Pool, mailer mail.Mailer) (*App, error
 
 	members := member.NewService(pool)
 	projects := project.NewService(pool, members)
-	docs := document.NewService(pool, members, projects, renderer, limiter)
 	notifier := notification.NewService(pool, cfg, mailer)
-	authSvc := auth.NewService(pool, cfg, mailer, runner, limiter)
+	docs := document.NewService(pool, members, projects, notifier, renderer, limiter)
+	invites := invitation.NewService(pool, members, cfg, mailer, limiter)
+	authSvc := auth.NewService(pool, cfg, mailer, runner, limiter, members, projects, invites)
 	go authSvc.RunCleanup(ctx)
+	if cfg.NotifyDelay > 0 {
+		go notifier.Run(ctx)
+	}
 
 	authCtl := auth.NewController(authSvc)
 	required, optional := httpx.Middleware(authCtl.Require), httpx.Middleware(authCtl.Optional)
@@ -55,9 +60,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, mailer mail.Mailer) (*App, error
 	authCtl.Register(mux)
 	member.NewController(members).Register(mux, required)
 	project.NewController(projects).Register(mux, required)
-	invitation.NewController(invitation.NewService(pool, members, cfg, mailer, limiter)).Register(mux, required, optional)
+	invitation.NewController(invites).Register(mux, required, optional)
 	document.NewController(docs).Register(mux, required)
-	comment.NewController(comment.NewService(pool, members, docs, projects, notifier, runner, limiter)).Register(mux, required)
+	comment.NewController(comment.NewService(pool, members, docs, projects, notifier, limiter)).Register(mux, required)
+	notification.NewController(notifier).Register(mux, required)
 
 	mux.Handle("GET /api/health", httpx.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		httpx.JSON(w, 200, map[string]bool{"ok": true})
@@ -69,12 +75,13 @@ func New(cfg config.Config, pool *pgxpool.Pool, mailer mail.Mailer) (*App, error
 	}
 
 	h := httpx.Chain(mux, httpx.Log, httpx.Recover, httpx.SecurityHeaders, httpx.OriginCheck(cfg.AppOrigin))
-	return &App{Handler: h, bg: runner, stop: stop}, nil
+	return &App{Handler: h, bg: runner, stop: stop, notifier: notifier}, nil
 }
 
-// Close dừng vòng nền và chờ các email đang gửi (tối đa đến khi ctx hết hạn).
+// Close dừng vòng nền rồi chờ các email đang gửi (tối đa đến khi ctx hết hạn). Email thông báo chưa gửi ở lại database.
 func (a *App) Close(ctx context.Context) error {
 	a.stop()
+	a.bg.Go("notify-close", 25*time.Second, a.notifier.Close)
 	return a.bg.Close(ctx)
 }
 

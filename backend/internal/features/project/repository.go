@@ -71,3 +71,8 @@ func (Repository) Touch(ctx context.Context, q db.DBTX, id uuid.UUID) error {
 	_, err := q.Exec(ctx, `update projects set updated_at=now() where id=$1`, id)
 	return err
 }
+
+func (Repository) Purge(ctx context.Context, q db.DBTX, ids []uuid.UUID) error {
+	_, err := q.Exec(ctx, `delete from projects where id = any($1)`, ids)
+	return err
+}

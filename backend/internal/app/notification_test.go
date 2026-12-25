@@ -67,6 +67,37 @@ func (w *notifWorld) counts(us ...*user) []int {
 	return out
 }
 
+// notifList là phần đọc của GET /api/notifications.
+type notifList struct {
+	Unread int `json:"unread"`
+	Items  []struct {
+		ID            uuid.UUID  `json:"id"`
+		Kind          string     `json:"kind"`
+		DocumentID    uuid.UUID  `json:"documentId"`
+		ThreadID      *uuid.UUID `json:"threadId"`
+		VersionNumber *int       `json:"versionNumber"`
+		Actor         *person    `json:"actor"`
+		Excerpt       string     `json:"excerpt"`
+		CreatedAt     string     `json:"createdAt"`
+		Read          bool       `json:"read"`
+	} `json:"items"`
+}
+
+func (e *env) notifs(u *user) notifList {
+	e.t.Helper()
+	return decode[notifList](e.t, e.must(e.do(http.MethodGet, "/api/notifications", u, nil), http.StatusOK))
+}
+
+// inbox trả về số thông báo chưa đọc của mỗi người qua API (hộp thông báo trong app).
+func (e *env) inbox(us ...*user) []int {
+	e.t.Helper()
+	out := make([]int, len(us))
+	for i, u := range us {
+		out[i] = e.notifs(u).Unread
+	}
+	return out
+}
+
 func expectCounts(t *testing.T, label string, got []int, want ...int) {
 	t.Helper()
 	for i := range want {
@@ -105,8 +136,10 @@ func TestReplyNotifiesParticipantsExceptAuthor(t *testing.T) {
 	w.reply(w.a, tid, "A trả lời")
 	w.reply(w.c, tid, "C trả lời")
 	got := w.counts(w.a, w.b, w.c, w.d)
-	// A: thread mới (là người upload) + reply của C. B: reply của A + reply của C. C và D: không.
-	expectCounts(t, "trả lời", got, 2, 2, 0, 0)
+	// Email gộp theo (người nhận, tài liệu): A có 2 thông báo (thread mới, reply của C) và B có 2 (reply của A và C)
+	// nên mỗi người nhận 1 email. C và D: không.
+	expectCounts(t, "trả lời", got, 1, 1, 0, 0)
+	expectCounts(t, "trả lời (hộp)", w.e.inbox(w.a, w.b, w.c, w.d), 2, 2, 0, 0)
 }
 
 // Một người khớp nhiều điều kiện chỉ nhận một email cho một comment.
@@ -117,10 +150,10 @@ func TestAtMostOneEmailPerPersonPerComment(t *testing.T) {
 	w.reply(w.a, tid, "A đáp")
 	w.reply(w.c, tid, "C nhắc lại A và B", w.a, w.b)
 	got := w.counts(w.a, w.b, w.c, w.d)
-	// A: thread mới vừa là nhắc vừa là upload = 1; reply của C vừa nhắc vừa tham gia = 1. Tổng 2.
-	// B: reply của A (tham gia) + reply của C (nhắc và tham gia) = 2.
-	// C: được nhắc trong thread mới = 1. D: không dính líu = 0.
-	expectCounts(t, "mỗi người một email", got, 2, 2, 1, 0)
+	// Thông báo (mỗi người tối đa một dòng cho một comment): A 2, B 2, C 1, D 0. Email gộp theo tài liệu nên A và B
+	// mỗi người 1 email, C 1 email, D không có.
+	expectCounts(t, "mỗi người một email", got, 1, 1, 1, 0)
+	expectCounts(t, "mỗi người một email (hộp)", w.e.inbox(w.a, w.b, w.c, w.d), 2, 2, 1, 0)
 }
 
 func TestNobodyEmailsThemselves(t *testing.T) {
@@ -141,6 +174,8 @@ func TestMutedMembersGetNothing(t *testing.T) {
 	got := w.counts(w.a, w.b, w.c, w.d)
 	// A và C đã tắt nên không nhận gì. B là người tham gia thread, nhận reply của D.
 	expectCounts(t, "người tắt email", got, 0, 1, 0, 0)
+	// Tắt email không tắt hộp thông báo: C vẫn có hai thông báo, A có thông báo thread mới vì là người upload.
+	expectCounts(t, "người tắt email (hộp)", w.e.inbox(w.a, w.b, w.c, w.d), 1, 1, 2, 0)
 }
 
 func TestMutedMentionSkipsOnlyTheMutedPerson(t *testing.T) {

@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
+import { waitForLink } from "./mail"
 import { expect, request, type APIRequestContext } from "@playwright/test"
 import { BASE_URL, ORIGIN, fixture, storagePath, type Who } from "./env"
 
@@ -54,4 +56,55 @@ export async function threadsOf(ctx: APIRequestContext, docId: string) {
 export async function deleteProject(ctx: APIRequestContext, projectId: string, name: string) {
   const res = await ctx.delete(`/api/projects/${projectId}`, { headers: origin, data: { confirmName: name } })
   expect(res.status(), await res.text()).toBe(204)
+}
+
+export async function docVersionId(ctx: APIRequestContext, docId: string): Promise<string> {
+  return (await documentDetail(ctx, docId)).versions[0].id
+}
+
+// Thread trên đoạn QUOTE-like; start/end đo bằng đơn vị UTF-16 như server (end - start = độ dài exact).
+export async function createThreadApi(
+  ctx: APIRequestContext,
+  docId: string,
+  versionId: string,
+  exact: string,
+  body: string,
+): Promise<{ threadId: string; commentId: string }> {
+  const threadId = randomUUID()
+  const commentId = randomUUID()
+  const res = await ctx.post(`/api/documents/${docId}/threads`, {
+    headers: origin,
+    data: {
+      id: threadId, commentId, versionId,
+      anchor: { exact, prefix: "", suffix: "", start: 0, end: exact.length },
+      body, mentionIds: [],
+    },
+  })
+  expect(res.status(), await res.text()).toBe(201)
+  return { threadId, commentId }
+}
+
+export async function replyApi(ctx: APIRequestContext, threadId: string, body: string) {
+  const res = await ctx.post(`/api/threads/${threadId}/comments`, { headers: origin, data: { id: randomUUID(), body, mentionIds: [] } })
+  expect(res.status(), await res.text()).toBe(201)
+}
+
+export async function editCommentApi(ctx: APIRequestContext, commentId: string, body: string, mentionIds: string[]) {
+  const res = await ctx.patch(`/api/comments/${commentId}`, { headers: origin, data: { body, mentionIds } })
+  expect(res.status(), await res.text()).toBe(200)
+}
+
+export async function inviteApi(ctx: APIRequestContext, projectId: string, email: string) {
+  const res = await ctx.post(`/api/projects/${projectId}/invitations`, { headers: origin, data: { emails: [email], role: "member" } })
+  expect(res.status(), await res.text()).toBe(200)
+}
+
+// Mời một người dùng vào project rồi họ nhận lời mời. Tìm mail theo tên project vì các spec dùng chung hộp thư.
+export async function addMember(projectId: string, who: Who, email: string) {
+  const a = await apiFor("a")
+  await inviteApi(a, projectId, email)
+  const { name } = (await (await a.get(`/api/projects/${projectId}`)).json()) as { name: string }
+  const token = await waitForLink(email, name, /\/invite\/([A-Za-z0-9_-]+)/)
+  const res = await (await apiFor(who)).post("/api/invitations/accept", { headers: origin, data: { token } })
+  expect(res.status(), await res.text()).toBe(200)
 }

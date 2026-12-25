@@ -39,7 +39,12 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
 
   return (
     <article id={`thread-${thread.id}`} aria-label={`Thread của ${comments.find((c) => c.author)?.author?.name ?? "người dùng"}`}
-      onClick={() => onSelect(thread.id)} aria-current={selected || undefined}>
+      onClick={(e) => {
+        // Sự kiện từ portal (menu, hộp thoại) vẫn nổi bọt theo cây React; nút, link, ô soạn có việc riêng.
+        const t = e.target as Element
+        if (!e.currentTarget.contains(t) || t.closest("button, a, [data-slot=composer]")) return
+        onSelect(thread.id)
+      }} aria-current={selected || undefined}>
       {/* Thread đang chọn: vạch bút dạ dày bên trái và viền mực, không chỉ đổi màu nền. */}
       <Card className={cn("gap-3 py-3 shadow-none", selected && "border-l-8 border-primary border-l-marker")}>
         <CardHeader className="gap-2 px-3">

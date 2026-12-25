@@ -180,14 +180,23 @@ func decode[T any](t *testing.T, r resp) T {
 }
 
 // fakeMailer ghi lại email thay vì gửi. fail và delay dùng để mô phỏng lỗi SMTP và máy chủ chậm.
+// block: email tới địa chỉ khớp sẽ treo tới khi ctx hết hạn (SMTP không phản hồi).
 type fakeMailer struct {
 	mu    sync.Mutex
 	msgs  []mail.Message
 	fail  func(to string) bool
 	delay time.Duration
+	block func(to string) bool
 }
 
-func (m *fakeMailer) Send(_ context.Context, msg mail.Message) error {
+func (m *fakeMailer) Send(ctx context.Context, msg mail.Message) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if m.block != nil && m.block(msg.To) {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if m.delay > 0 {
 		time.Sleep(m.delay)
 	}

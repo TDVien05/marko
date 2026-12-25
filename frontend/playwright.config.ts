@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test"
 
-// Một worker, không song song: mỗi lần chạy chỉ đăng nhập 3 người (giới hạn 5 link/giờ mỗi email, 30/giờ mỗi IP).
+// Một worker, không song song: mỗi lần chạy chỉ đăng nhập 4 người (giới hạn 5 link/giờ mỗi email, 30/giờ mỗi IP).
 // Setup đăng nhập một lần, các spec dùng storageState. Teardown xoá project đã tạo.
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:5173"
 

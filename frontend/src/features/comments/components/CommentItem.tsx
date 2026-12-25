@@ -12,30 +12,37 @@ import { errorMessage } from "@/lib/api"
 import { formatDateTime, formatRelative } from "@/lib/format"
 import type { Comment, Member } from "@/lib/types"
 import { useDeleteComment, useEditComment } from "../api"
-import { activeMentionIds, type MentionRef } from "../lib/drafts"
+import { activeMentionIds, newDraft } from "../lib/drafts"
+import { useDraft } from "../useDraft"
 import { CommentBody } from "./CommentBody"
 import { Composer } from "./Composer"
 
 type Props = { comment: Comment; docId: string; members: Member[]; meId: string; isAdmin: boolean; readOnly: boolean }
 
 export function CommentItem({ comment, docId, members, meId, isAdmin, readOnly }: Props) {
-  const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [text, setText] = useState(comment.body)
-  const [mentions, setMentions] = useState<MentionRef[]>(comment.mentions.map((m) => ({ id: m.id, name: m.name })))
+  const { draft, setDraft, clear } = useDraft(meId, docId, `edit:${comment.id}`)
+  const [justOpened, setJustOpened] = useState(false) // khôi phục nháp thì không cướp focus
   const edit = useEditComment(docId)
   const del = useDeleteComment(docId)
   const isOwn = comment.author?.id === meId
+  const editing = draft !== null && isOwn && !readOnly
   const name = comment.author?.name ?? "Người dùng đã xoá"
 
   if (comment.deleted) {
     return <Item variant="muted" size="sm" className="px-3 py-2"><ItemContent><ItemDescription className="italic">Comment đã bị xoá</ItemDescription></ItemContent></Item>
   }
 
+  const startEdit = () => {
+    setDraft(newDraft({ text: comment.body, mentions: comment.mentions.map((m) => ({ id: m.id, name: m.name })) }))
+    setJustOpened(true)
+  }
   const save = () => {
-    edit.mutate({ id: comment.id, body: text.trim(), mentionIds: activeMentionIds(text, mentions) }, {
-      onSuccess: () => { setEditing(false); toast.success("Đã sửa comment") },
-    })
+    if (!draft) return
+    // mutateAsync: callback của mutate() không chạy nếu khung thread đóng trước khi có phản hồi.
+    edit.mutateAsync({ id: comment.id, body: draft.text.trim(), mentionIds: activeMentionIds(draft.text, draft.mentions) })
+      .then(() => { clear(); toast.success("Đã sửa comment") })
+      .catch(() => { /* lỗi hiện ở composer */ })
   }
 
   return (
@@ -47,9 +54,9 @@ export function CommentItem({ comment, docId, members, meId, isAdmin, readOnly }
           <Hint text={formatDateTime(comment.createdAt)}><time dateTime={comment.createdAt} className="font-normal text-muted-foreground">{formatRelative(comment.createdAt)}</time></Hint>
           {comment.editedAt && <Hint text={formatDateTime(comment.editedAt)}><span className="font-normal text-muted-foreground">· đã sửa</span></Hint>}
         </ItemTitle>
-        {editing ? (
-          <Composer label="Sửa comment" value={text} mentions={mentions} members={members} autoFocus submitLabel="Lưu"
-            onChange={(t, m) => { setText(t); setMentions(m) }} onSubmit={save} onCancel={() => { setEditing(false); edit.reset() }}
+        {editing && draft ? (
+          <Composer label="Sửa comment" value={draft.text} mentions={draft.mentions} members={members} autoFocus={justOpened || undefined} submitLabel="Lưu"
+            onChange={(text, mentions) => setDraft({ ...draft, text, mentions })} onSubmit={save} onCancel={() => { clear(); edit.reset() }}
             submitting={edit.isPending} error={edit.isError ? errorMessage(edit.error) : null} />
         ) : <CommentBody body={comment.body} mentions={comment.mentions} />}
       </ItemContent>
@@ -60,7 +67,7 @@ export function CommentItem({ comment, docId, members, meId, isAdmin, readOnly }
               <Button variant="ghost" size="icon-sm" className="size-11 lg:size-8" aria-label={`Hành động cho comment của ${name}`}><MoreHorizontal aria-hidden /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {isOwn && <DropdownMenuItem onSelect={() => { setText(comment.body); setEditing(true) }}><Pencil aria-hidden /> Sửa</DropdownMenuItem>}
+              {isOwn && <DropdownMenuItem onSelect={startEdit}><Pencil aria-hidden /> Sửa</DropdownMenuItem>}
               <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}><Trash2 aria-hidden /> Xoá</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

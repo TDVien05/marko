@@ -115,3 +115,8 @@ func (s *Service) Delete(ctx context.Context, actor, id uuid.UUID, confirmName s
 func (s *Service) Touch(ctx context.Context, q db.DBTX, id uuid.UUID) error {
 	return s.repo.Touch(ctx, q, id)
 }
+
+// Purge xoá các project trong transaction của người gọi, không kiểm tra quyền (dùng khi xoá tài khoản).
+func (s *Service) Purge(ctx context.Context, q db.DBTX, ids []uuid.UUID) error {
+	return s.repo.Purge(ctx, q, ids)
+}

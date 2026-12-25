@@ -37,6 +37,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-Marko <no-reply@marko.local>}
+      # Thời gian gộp email thông báo (dev để ngắn cho dễ thử; mặc định của server là 2m).
+      NOTIFY_DELAY: ${NOTIFY_DELAY:-1s}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     volumes:

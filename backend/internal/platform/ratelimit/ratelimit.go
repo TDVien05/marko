@@ -36,7 +36,7 @@ func (l *Limiter) Allow(key string, n, limit int, window time.Duration) bool {
 	if e.count+n > limit {
 		return false
 	}
-	e.count += n
+	e.count = max(e.count+n, 0) // n âm là trả lại; cửa sổ đã đổi thì không để đếm âm
 	return true
 }
 

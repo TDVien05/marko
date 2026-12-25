@@ -7,3 +7,4 @@ frontend/test-results
 *.md
 !README.md
 docs
+backups/

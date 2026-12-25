@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"golang.org/x/net/html"
+	"golang.org/x/text/unicode/norm"
 
 	"marko/internal/features/document/viewer"
 )
@@ -225,6 +226,65 @@ func TestMarkdownFrontmatterTitleWins(t *testing.T) {
 	}
 }
 
+func TestMarkdownLeadingRuleIsNotFrontmatter(t *testing.T) {
+	// Đường kẻ đầu file, dòng trống, rồi nội dung: không được coi là frontmatter và mất phần đầu.
+	src := "---\n\n# Kế hoạch triển khai quý 1\n\n## 1. Mục tiêu\n\n## 2. Ngân sách\n\n---\n\n## 3. Rủi ro\n\nChậm tiến độ.\n"
+	r := newTestRenderer(t)
+	page, err := r.Render("markdown", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := parseDoc(t, page.HTML)
+	var h2 []string
+	for _, h := range findAll(doc, byTag("h2")) {
+		h2 = append(h2, textOf(h))
+	}
+	want := []string{"1. Mục tiêu", "2. Ngân sách", "3. Rủi ro"}
+	if !reflect.DeepEqual(h2, want) {
+		t.Errorf("các mục h2 %q, muốn %q", h2, want)
+	}
+	if !strings.Contains(page.HTML, "Chậm tiến độ.") {
+		t.Errorf("mất đoạn nội dung cuối")
+	}
+	if page.Title != "Kế hoạch triển khai quý 1" {
+		t.Errorf("tiêu đề %q, muốn lấy từ H1", page.Title)
+	}
+}
+
+func TestMarkdownRealFrontmatterIsHiddenAndSuppliesTitle(t *testing.T) {
+	// Frontmatter thật có danh sách, ghi chú `#`, dòng trống và dòng thụt lề: vẫn bị ẩn, title lấy từ nó.
+	src := "---\ntitle: Tài liệu chính\ntags:\n- a\n# ghi chú\n\n  thụt lề\n---\n# Tiêu đề trong nội dung\n\nThân bài.\n"
+	r := newTestRenderer(t)
+	page, err := r.Render("markdown", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Title != "Tài liệu chính" {
+		t.Errorf("tiêu đề %q, muốn lấy từ frontmatter", page.Title)
+	}
+	for _, s := range []string{"ghi chú", "thụt lề", "tags"} {
+		if strings.Contains(page.HTML, s) {
+			t.Errorf("frontmatter còn lộ %q trong output", s)
+		}
+	}
+	if !strings.Contains(page.HTML, "Thân bài.") {
+		t.Errorf("mất nội dung sau frontmatter")
+	}
+}
+
+func TestMarkdownRuleFollowedByProseIsNotFrontmatter(t *testing.T) {
+	// Không có dòng trống sau `---`, nhưng dòng đầu là văn xuôi có tiếng Việt: không khớp khoá YAML nên giữ lại.
+	src := "---\nMục tiêu: tăng trưởng\n---\n\n## Phần sau\n"
+	r := newTestRenderer(t)
+	page, err := r.Render("markdown", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.HTML, "Mục tiêu: tăng trưởng") {
+		t.Errorf("mất dòng văn xuôi nằm ngay sau `---`")
+	}
+}
+
 func TestEmptyContentIsDetected(t *testing.T) {
 	r := newTestRenderer(t)
 	for _, c := range []struct{ format, src string }{
@@ -252,7 +312,7 @@ func TestMarkdownWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Warning{{"RELATIVE_IMAGES", 1}, {"SCRIPTS_REMOVED", 1}}
+	want := []Warning{{Code: "RELATIVE_IMAGES", Count: 1, Names: []string{"rel.png"}}, {Code: "SCRIPTS_REMOVED", Count: 1}}
 	if !reflect.DeepEqual(page.Warnings, want) {
 		t.Errorf("cảnh báo %+v, muốn %+v", page.Warnings, want)
 	}
@@ -427,5 +487,174 @@ func TestHTMLThemeInjection(t *testing.T) {
 func TestNewRejectsViewerWithScriptClose(t *testing.T) {
 	if _, err := New("var a = 1;</SCRIPT>", "", testOrigin); err == nil {
 		t.Errorf("New chấp nhận viewer chứa </script")
+	}
+}
+
+func TestImageKey(t *testing.T) {
+	nfd := norm.NFD.String("Sơ.png")
+	cases := []struct{ src, name, key, full string }{
+		{"./A.PNG?x=1#y", "A.PNG", "a.png", "a.png"},
+		{"a%20b.png", "a b.png", "a b.png", "a b.png"},
+		{"s%C6%A1.png", "sơ.png", "sơ.png", "sơ.png"},
+		{"images%5Ca.png", "a.png", "a.png", "images/a.png"},
+		{"a%25zz.png", "a%zz.png", "a%zz.png", "a%zz.png"},
+		{nfd, "Sơ.png", "sơ.png", "sơ.png"},
+	}
+	for _, c := range cases {
+		name, key, full := imageKey(c.src)
+		if name != c.name || key != c.key || full != c.full {
+			t.Errorf("imageKey(%q) = (%q, %q, %q), muốn (%q, %q, %q)", c.src, name, key, full, c.name, c.key, c.full)
+		}
+	}
+}
+
+// Ảnh nhúng bằng data: thay đúng src; mọi byte khác của trang giữ nguyên.
+func TestMarkdownEmbedChangesOnlyImgSrc(t *testing.T) {
+	r := newTestRenderer(t)
+	src := "# Tiêu đề\n\n![minh hoạ](a.png) chữ <b>đậm</b>\n\n```go\nx := \"![no](a.png)\"\n```\n\n- [x] xong\n"
+	plain, err := r.Render("markdown", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri := "data:image/png;base64,QUJD"
+	embedded, err := r.RenderWith("markdown", src, func(key string) (string, bool) {
+		return uri, key == "a.png"
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plain.HTML, `src="a.png"`) {
+		t.Fatalf("bản không nhúng thiếu src gốc: %s", plain.HTML)
+	}
+	want := strings.Replace(plain.HTML, `src="a.png"`, `src="`+uri+`"`, 1)
+	if embedded.HTML != want {
+		t.Errorf("trang nhúng khác ngoài src ảnh:\n got %s\nwant %s", embedded.HTML, want)
+	}
+	if len(embedded.Warnings) != 0 {
+		t.Errorf("ảnh đã nhúng vẫn có cảnh báo: %+v", embedded.Warnings)
+	}
+}
+
+func TestMarkdownAttackSetWithEmbedIsNeutralised(t *testing.T) {
+	r := newTestRenderer(t)
+	embed := func(string) (string, bool) { return "data:image/png;base64,QUJD", true }
+	for _, src := range markdownAttacks {
+		page, err := r.RenderWith("markdown", src+"\n\n![x](a.png)", embed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Run(src, func(t *testing.T) { checkNeutralised(t, page.HTML) })
+	}
+}
+
+func TestHTMLEmbedRemovesSrcsetAndSizes(t *testing.T) {
+	r := newTestRenderer(t)
+	style := `img { width: 10px; }`
+	script := `var s = "a<b && c>d";`
+	src := "<html><head><style>" + style + "</style><script>" + script + "</script></head>" +
+		`<body><img src="a.png" srcset="b.png 2x" sizes="100vw"><p>chữ</p></body></html>`
+
+	plain, err := r.Render("html", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plain.HTML, `srcset="b.png 2x"`) {
+		t.Errorf("không nhúng mà srcset bị mất: %s", plain.HTML)
+	}
+
+	uri := "data:image/png;base64,QUJD"
+	page, err := r.RenderWith("html", src, func(key string) (string, bool) { return uri, key == "a.png" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgs := findAll(parseDoc(t, page.HTML), byTag("img"))
+	if len(imgs) != 1 {
+		t.Fatalf("có %d img, muốn 1", len(imgs))
+	}
+	if v, _ := attr(imgs[0], "src"); v != uri {
+		t.Errorf("src = %q, muốn URI nhúng", v)
+	}
+	for _, k := range []string{"srcset", "sizes"} {
+		if _, ok := attr(imgs[0], k); ok {
+			t.Errorf("còn thuộc tính %s sau khi nhúng", k)
+		}
+	}
+	if !strings.Contains(page.HTML, style) || !strings.Contains(page.HTML, script) {
+		t.Errorf("script hoặc style bị đổi sau khi nhúng: %s", page.HTML)
+	}
+}
+
+// Trùng tên khác thư mục: cảnh báo DUPLICATE_IMAGES, không nhúng ảnh nào trong nhóm.
+func TestDuplicateImageNamesAreNotEmbedded(t *testing.T) {
+	r := newTestRenderer(t)
+	calls := 0
+	embed := func(string) (string, bool) { calls++; return "data:image/png;base64,QUJD", true }
+	for _, c := range []struct{ format, src string }{
+		{"markdown", "![a](x/a.png)\n\n![b](y/a.png)\n\n![c](z.png)"},
+		{"html", `<html><body><img src="x/a.png"><img src="y/a.png"><img src="z.png"></body></html>`},
+	} {
+		calls = 0
+		page, err := r.RenderWith(c.format, c.src, embed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 1 { // chỉ z.png được hỏi; hai đường dẫn trùng bị loại trước khi hỏi
+			t.Errorf("%s: embed được gọi %d lần, muốn 1", c.format, calls)
+		}
+		var dup *Warning
+		for i := range page.Warnings {
+			if page.Warnings[i].Code == "DUPLICATE_IMAGES" {
+				dup = &page.Warnings[i]
+			}
+		}
+		if dup == nil || dup.Count != 1 || !reflect.DeepEqual(dup.Names, []string{"a.png"}) {
+			t.Errorf("%s: cảnh báo trùng %+v, muốn 1 ảnh tên a.png", c.format, page.Warnings)
+		}
+		if !strings.Contains(page.HTML, `src="x/a.png"`) || !strings.Contains(page.HTML, `src="y/a.png"`) {
+			t.Errorf("%s: src của ảnh trùng tên đã bị đổi", c.format)
+		}
+	}
+}
+
+// Cùng một ảnh nhắc hai lần (hai cách viết cùng file) chỉ đếm là một ảnh thiếu.
+func TestSameImageMentionedTwiceCountsOnce(t *testing.T) {
+	r := newTestRenderer(t)
+	page, err := r.Render("markdown", "![a](a.png)\n\n![b](./a.png)\n\n![c](A.PNG)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Warning{{Code: "RELATIVE_IMAGES", Count: 1, Names: []string{"a.png"}}}
+	if !reflect.DeepEqual(page.Warnings, want) {
+		t.Errorf("cảnh báo %+v, muốn %+v", page.Warnings, want)
+	}
+}
+
+// Ảnh 2 MB nhắc 10 lần: chỉ các lần đầu được nhúng trong giới hạn MaxEmbedBytes; phần còn lại giữ src gốc.
+func TestEmbedBudgetIsPerOccurrence(t *testing.T) {
+	r := newTestRenderer(t)
+	payload := strings.Repeat("A", (2<<20)*4/3) // base64 của 2 MB
+	uri := "data:image/png;base64," + payload
+	const mentions = 10
+	var b strings.Builder
+	for range mentions {
+		b.WriteString("![ảnh](big.png)\n\n")
+	}
+	page, err := r.RenderWith("markdown", b.String(), func(key string) (string, bool) { return uri, key == "big.png" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	fit := MaxEmbedBytes / len(uri)
+	if fit == 0 || fit >= mentions {
+		t.Fatalf("cấu hình test không hợp lý: fit=%d", fit)
+	}
+	if n := strings.Count(page.HTML, "data:image/png;base64,"); n != fit {
+		t.Errorf("nhúng %d lần, muốn %d", n, fit)
+	}
+	if n := strings.Count(page.HTML, `src="big.png"`); n != mentions-fit {
+		t.Errorf("giữ src gốc %d lần, muốn %d", n, mentions-fit)
+	}
+	// Trang = ảnh nhúng + viewer + theme + phần chữ (ít, vài trăm byte).
+	if limit := MaxEmbedBytes + len(viewer.Script) + len(ThemeCSS) + 4<<10; len(page.HTML) > limit {
+		t.Errorf("trang %d byte, vượt %d", len(page.HTML), limit)
 	}
 }

@@ -3,6 +3,7 @@ import { SkipLink } from "@/components/SkipLink"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { UserMenu } from "@/components/UserMenu"
+import { NotificationBell } from "@/features/notifications/components/NotificationBell"
 
 /** Logo là tên sản phẩm được tô bút dạ. */
 export function Logo() {
@@ -20,7 +21,7 @@ export function AppShell() {
       <header>
         <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4">
           <Logo />
-          <UserMenu />
+          <div className="flex items-center gap-1"><NotificationBell /><UserMenu /></div>
         </div>
         <Separator />
       </header>

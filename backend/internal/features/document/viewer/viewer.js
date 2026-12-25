@@ -63,6 +63,118 @@
     while (i < a.length && i < b.length && a.charCodeAt(i) === b.charCodeAt(i)) i++;
     return i;
   }
+  var EDGE = 16;
+  var OWN = 32;
+  var SIM_BOTH = 0.6;
+  var SIM_ONE = 0.8;
+  var NEIGHBOUR = 8;
+  var GAP = 0.15;
+  var MAX_HITS = 50;
+  var INTACT = 64;
+  var MARGIN = 8;
+  var PLACE = 200;
+  function similarity(a, b) {
+    const unit = (s) => a.length > 200 ? s.match(/\S+/g) ?? [] : Array.from(s);
+    let x = unit(a);
+    let y = unit(b);
+    const max = Math.max(x.length, y.length);
+    let i = 0;
+    while (i < x.length && i < y.length && x[i] === y[i]) i++;
+    let j = 0;
+    while (j < x.length - i && j < y.length - i && x[x.length - 1 - j] === y[y.length - 1 - j]) j++;
+    x = x.slice(i, x.length - j);
+    y = y.slice(i, y.length - j);
+    const row = Array.from({ length: y.length + 1 }, (_, k) => k);
+    for (let r = 1; r <= x.length; r++) {
+      let diag = row[0];
+      row[0] = r;
+      for (let c = 1; c <= y.length; c++) {
+        const up = row[c];
+        row[c] = Math.min(up + 1, row[c - 1] + 1, diag + (x[r - 1] === y[c - 1] ? 0 : 1));
+        diag = up;
+      }
+    }
+    return 1 - row[y.length] / max;
+  }
+  function hits(text, lit) {
+    const out = [];
+    for (let i = text.indexOf(lit); i !== -1 && out.length <= MAX_HITS; i = text.indexOf(lit, i + 1)) out.push(i);
+    return out.length > MAX_HITS ? [] : out;
+  }
+  function contextScore(text, start, end, { prefix, suffix }) {
+    const after = text.slice(end, end + suffix.length);
+    return commonSuffixLen(text.slice(Math.max(0, start - prefix.length), start), prefix) + Math.max(commonPrefixLen(after, suffix), commonPrefixLen(after, suffix.trimStart()));
+  }
+  function fuzzy(text, anchor) {
+    const { exact, prefix, suffix } = anchor;
+    const len = exact.length;
+    const own = len >= OWN;
+    const pre = prefix.slice(-EDGE);
+    const suf = suffix.slice(0, EDGE);
+    const add = (m, p, ctx) => m.set(p, ctx || !!m.get(p));
+    const starts = /* @__PURE__ */ new Map();
+    if (own) for (const p of hits(text, exact.slice(0, EDGE))) add(starts, p, false);
+    if (pre.length < EDGE) {
+      if (text.startsWith(pre)) add(starts, pre.length, true);
+    } else for (const p of hits(text, pre)) add(starts, p + EDGE, true);
+    const cands = [];
+    for (const [s, sctx] of starts) {
+      const after = text.slice(s, s + 80).trimStart();
+      const d = commonPrefixLen(after, suffix.trimStart());
+      if (d >= NEIGHBOUR && d > commonPrefixLen(after, exact.trimStart())) continue;
+      const win = text.slice(s, s + Math.ceil(len / SIM_BOTH) + EDGE);
+      const ends = /* @__PURE__ */ new Map();
+      if (own) for (const p of hits(win, exact.slice(-EDGE))) add(ends, s + p + EDGE, false);
+      if (suf.length < EDGE) {
+        if (win.endsWith(suf) && s + win.length === text.length) add(ends, text.length - suf.length, true);
+      } else for (const p of hits(win, suf)) add(ends, s + p, true);
+      for (const [e, ectx] of ends) {
+        if (!sctx && !ectx || e - s < len * SIM_BOTH) continue;
+        const before = text.slice(Math.max(0, e - 80), e).trimEnd();
+        const dp = commonSuffixLen(before, prefix.trimEnd());
+        if (dp >= NEIGHBOUR && dp > commonSuffixLen(before, exact.trimEnd())) continue;
+        const sim = similarity(exact, text.slice(s, e));
+        if (sim < (sctx && ectx ? SIM_BOTH : SIM_ONE)) continue;
+        cands.push({ start: s, end: e, score: sim + contextScore(text, s, e, anchor) / (prefix.length + suffix.length || 1) });
+      }
+    }
+    cands.sort((x, y) => y.score - x.score);
+    const best = cands[0];
+    if (!best || cands.some((c) => (c.end <= best.start || c.start >= best.end) && best.score - c.score < GAP)) return null;
+    return { start: best.start, end: best.end };
+  }
+  var preIntact = (text, start, { prefix }) => text.startsWith(prefix, start - prefix.length) && (prefix.length >= EDGE || start === prefix.length);
+  function sufIntact(text, end, { suffix }) {
+    const lead = suffix.trimStart();
+    const ok = (s) => text.startsWith(s, end) && (s.length >= EDGE || end + s.length === text.length);
+    return ok(suffix) || ok(lead);
+  }
+  var isIntact = (text, start, end, a) => preIntact(text, start, a) || sufIntact(text, end, a);
+  function placeScore(text, start, end, anchor) {
+    return contextScore(text, start, end, anchor) + (isIntact(text, start, end, anchor) ? INTACT : 0);
+  }
+  function editedPlaces(text, anchor) {
+    const { exact, prefix, suffix } = anchor;
+    const pre = prefix.slice(-EDGE);
+    const suf = suffix.slice(0, EDGE);
+    const lead = suffix.trimStart().slice(0, EDGE);
+    const out = [];
+    let lit = pre;
+    let at = pre ? hits(text, lit) : [0];
+    if (at.length === 0) at = hits(text, lit = prefix);
+    for (const p of at) {
+      const start = p + lit.length;
+      if (text.startsWith(exact, start)) continue;
+      const win = text.slice(start, start + Math.max(PLACE, Math.ceil(exact.length / SIM_BOTH)) + EDGE);
+      const j = suf ? win.indexOf(suf) : text.length - start;
+      for (const i of /* @__PURE__ */ new Set([(lead ? win.startsWith(lead) : !win.trim() && start + win.length >= text.length) ? 0 : -1, j])) {
+        const end = start + i;
+        if (i < 0 || end > start + win.length || text.slice(start, end).endsWith(exact) || !isIntact(text, start, end, anchor)) continue;
+        out.push({ start, end, score: placeScore(text, start, end, anchor), place: true });
+      }
+    }
+    return out;
+  }
   function resolveAnchor(text, anchor) {
     const { exact, prefix, suffix } = anchor;
     if (!exact) return null;
@@ -73,24 +185,25 @@
     }
     const found = [];
     for (let i = text.indexOf(exact); i !== -1; i = text.indexOf(exact, i + 1)) found.push(i);
-    if (found.length === 0) return null;
-    if (found.length === 1) return { start: found[0], end: found[0] + len };
-    let best = -1;
-    let bestPos = -1;
-    let tie = false;
-    for (const pos of found) {
-      const before = text.slice(Math.max(0, pos - prefix.length), pos);
-      const after = text.slice(pos + len, pos + len + suffix.length);
-      const score = commonSuffixLen(before, prefix) + commonPrefixLen(after, suffix);
-      if (score > best) {
-        best = score;
-        bestPos = pos;
-        tie = false;
-      } else if (score === best) {
-        tie = true;
-      }
+    const dist = (r) => Math.abs(r.start - (Number.isFinite(start) ? start : 0));
+    if (found.length === 0) {
+      const r = fuzzy(text, anchor);
+      return r && dist(r) > 0 && editedPlaces(text, anchor).some((p) => (p.end <= r.start || p.start >= r.end) && dist(p) < dist(r)) ? null : r;
     }
-    return tie ? null : { start: bestPos, end: bestPos + len };
+    const rivals = found.map((pos) => ({ start: pos, end: pos + len, score: placeScore(text, pos, pos + len, anchor), place: false }));
+    const moved = found.length === 1 && contextScore(text, found[0], found[0] + len, anchor) < NEIGHBOUR;
+    for (const p of editedPlaces(text, anchor)) if (!moved || text.slice(p.start, p.end).trim()) rivals.push(p);
+    const best = rivals.reduce((a, b) => b.score > a.score ? b : a, rivals[0]);
+    const tops = rivals.filter((r) => r.score === best.score);
+    const second = rivals.reduce((m, r) => r.score < best.score ? Math.max(m, r.score) : m, -Infinity);
+    const pick = tops.length === 1 ? best : tops.find((r) => r.place && r.start === start);
+    if (!pick) return null;
+    if (rivals.some((r) => dist(r) < dist(pick) && isIntact(text, r.start, r.end, anchor))) return null;
+    if (pick.place && rivals.some((r) => !r.place && isIntact(text, r.start, r.end, anchor))) return null;
+    if (pick.place) return similarity(exact, text.slice(pick.start, pick.end)) >= SIM_BOTH ? { start: pick.start, end: pick.end } : null;
+    if (pick.score < INTACT && pick.score - second < MARGIN) return null;
+    if (len < OWN && pick.score < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor);
+    return { start: pick.start, end: pick.end };
   }
   var nodeMapCache = /* @__PURE__ */ new WeakMap();
   function nodeMap(index2) {
@@ -300,12 +413,20 @@
       CSS.highlights.set(name, h);
     }
   }
+  var cacheText = "";
+  var posCache = /* @__PURE__ */ new Map();
   function resolveAll(force) {
     const idx = getIndex();
+    if (idx.text !== cacheText) {
+      cacheText = idx.text;
+      posCache.clear();
+    }
     const next = /* @__PURE__ */ new Map();
     const results = [];
     for (const [id, anchor] of anchors) {
-      const pos = resolveAnchor(idx.text, anchor);
+      const key = JSON.stringify(anchor);
+      if (!posCache.has(key)) posCache.set(key, resolveAnchor(idx.text, anchor));
+      const pos = posCache.get(key);
       const range = pos ? offsetsToRange(idx, pos.start, pos.end) : null;
       if (pos && range) {
         next.set(id, { ...pos, range });
@@ -316,9 +437,9 @@
     }
     resolved = next;
     paintHighlights();
-    const key = JSON.stringify(results);
-    if (force || key !== lastResultsKey) {
-      lastResultsKey = key;
+    const resultsKey = JSON.stringify(results);
+    if (force || resultsKey !== lastResultsKey) {
+      lastResultsKey = resultsKey;
       post({ type: "marko:anchors-resolved", results });
     }
   }

@@ -30,7 +30,9 @@ export function loadDraft(userId: string, docId: string, slot: string): Draft | 
     const raw = localStorage.getItem(key(userId, docId, slot))
     if (!raw) return null
     const v: unknown = JSON.parse(raw)
-    return isDraft(v) ? v : null
+    if (!isDraft(v)) return null
+    // Bản chưa từng gửi mà hai tab cùng mở thì không được chung ID, nếu không server coi lần gửi thứ hai là gửi lại và bỏ qua.
+    return v.sentSig ? v : { ...v, ids: { thread: randomId(), comment: randomId() } }
   } catch {
     return null
   }

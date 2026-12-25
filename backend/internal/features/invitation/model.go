@@ -17,6 +17,7 @@ type Invitation struct {
 	ExpiresAt  time.Time      `json:"expiresAt"`
 	Expired    bool           `json:"expired"`
 	SendFailed bool           `json:"sendFailed"`
+	Declined   bool           `json:"declined"`
 	CreatedAt  time.Time      `json:"createdAt"`
 }
 
@@ -29,7 +30,19 @@ type record struct {
 	AcceptedAt  *time.Time
 }
 
+// closed: đã nhận, đã từ chối hoặc hết hạn nên không trả lời được nữa.
+func (r *record) closed() bool { return r.AcceptedAt != nil || r.Declined || r.Expired }
+
 type Result struct {
 	Email  string `json:"email"`
 	Status string `json:"status"` // sent, invalid, already_member, send_failed
+}
+
+// MyInvitation là lời mời đang chờ gửi tới email của người đang đăng nhập.
+type MyInvitation struct {
+	ID          uuid.UUID   `json:"id"`
+	ProjectName string      `json:"projectName"`
+	InviterName *string     `json:"inviterName"`
+	Role        member.Role `json:"role"`
+	ExpiresAt   time.Time   `json:"expiresAt"`
 }

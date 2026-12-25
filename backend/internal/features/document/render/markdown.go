@@ -2,8 +2,8 @@ package render
 
 import (
 	"bytes"
-	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -15,6 +15,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	ghtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -56,7 +57,8 @@ func newPolicy() *bluemonday.Policy {
 }
 
 // idGen tạo ID heading: chữ thường, giữ chữ Unicode và số, khoảng trắng thành "-", trùng thì thêm -1, -2.
-type idGen struct{ used map[string]bool }
+// Khoá là ID đã dùng, giá trị là hậu tố lớn nhất đã thử cho tên đó, để tên lặp nhiều lần không dò lại từ 1.
+type idGen map[string]int
 
 func slug(s string) string {
 	var b strings.Builder
@@ -71,20 +73,49 @@ func slug(s string) string {
 	return b.String()
 }
 
-func (g *idGen) Generate(value []byte, _ ast.NodeKind) []byte {
+func (g idGen) Generate(value []byte, _ ast.NodeKind) []byte {
 	base := slug(string(value))
 	if strings.Trim(base, "-") == "" {
 		base = "section"
 	}
 	id := base
-	for n := 1; g.used[id]; n++ {
-		id = fmt.Sprintf("%s-%d", base, n)
+	n, dup := g[base]
+	for dup {
+		n++
+		id = base + "-" + strconv.Itoa(n)
+		_, dup = g[id]
 	}
-	g.used[id] = true
+	g[id] = 0
+	g[base] = n
 	return []byte(id)
 }
 
-func (g *idGen) Put(value []byte) { g.used[string(value)] = true }
+func (g idGen) Put(value []byte) {
+	if _, ok := g[string(value)]; !ok {
+		g[string(value)] = 0
+	}
+}
+
+var yamlKey = regexp.MustCompile(`^(?:[A-Za-z_][\w.-]*|"[^"]+"|'[^']+')\s*:(?:\s|$)`)
+
+// looksLikeYAML phân biệt frontmatter thật với nội dung nằm giữa hai đường kẻ `---`:
+// dòng đầu không trống, mọi dòng không thụt lề là `key:`, `- mục` hoặc `#` ghi chú, và có ít nhất một `key:`.
+func looksLikeYAML(lines []string) bool {
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) == "" {
+		return false
+	}
+	keys := 0
+	for _, l := range lines {
+		if strings.TrimSpace(l) == "" || l[0] == ' ' || l[0] == '\t' || l[0] == '#' || l == "-" || strings.HasPrefix(l, "- ") {
+			continue
+		}
+		if !yamlKey.MatchString(l) {
+			return false
+		}
+		keys++
+	}
+	return keys > 0
+}
 
 // splitFrontmatter lấy title từ khối YAML đầu file (chỉ cần khoá title) và trả phần còn lại.
 func splitFrontmatter(s string) (title, body string) {
@@ -101,6 +132,9 @@ func splitFrontmatter(s string) (title, body string) {
 			line, next = rest[pos:pos+nl], pos+nl+1
 		}
 		if line == "---" || line == "..." {
+			if !looksLikeYAML(lines) {
+				return "", s
+			}
 			for _, l := range lines {
 				k, v, ok := strings.Cut(l, ":")
 				if ok && strings.TrimSpace(k) == "title" {
@@ -128,9 +162,12 @@ func unquote(v string) string {
 	return strings.TrimSpace(v)
 }
 
-func fragment(s string) []*html.Node {
-	nodes, _ := html.ParseFragment(strings.NewReader(s), &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body})
-	return nodes
+// eachToken đọc theo token, không dựng cây: nhanh, ít bộ nhớ, không vướng giới hạn 512 cấp lồng của html.Parse.
+func eachToken(s string, fn func(html.Token)) {
+	z := html.NewTokenizer(strings.NewReader(s))
+	for z.Next() != html.ErrorToken {
+		fn(z.Token())
+	}
 }
 
 func textOf(n *html.Node) string {
@@ -157,46 +194,56 @@ func attr(n *html.Node, key string) (string, bool) {
 	return "", false
 }
 
-func (r *Renderer) renderMarkdown(src string) (Page, error) {
+func (r *Renderer) renderMarkdown(src string, embed Embed) (Page, error) {
 	fmTitle, body := splitFrontmatter(src)
-	ctx := parser.NewContext(parser.WithIDs(&idGen{used: map[string]bool{}}))
+	ctx := parser.NewContext(parser.WithIDs(idGen{}))
 	var buf bytes.Buffer
-	if err := md.Convert([]byte(body), &buf, parser.WithContext(ctx)); err != nil {
+	b := []byte(body)
+	doc := md.Parser().Parse(text.NewReader(b), parser.WithContext(ctx))
+	limitHighlight(doc)
+	if err := md.Renderer().Render(&buf, b, doc); err != nil {
 		return Page{}, err
 	}
 	raw := buf.String()
 
 	scripts := 0
-	for _, n := range fragment(raw) {
-		walk(n, func(n *html.Node) {
-			if n.Type == html.ElementNode && n.DataAtom == atom.Script {
+	if strings.Contains(strings.ToLower(raw), "<script") {
+		eachToken(raw, func(t html.Token) {
+			if t.DataAtom == atom.Script && t.Type != html.EndTagToken {
 				scripts++
 			}
 		})
 	}
 
 	clean := policy.Sanitize(raw)
-	var relImg, hasContent = 0, false
-	h1 := ""
-	for _, n := range fragment(clean) {
-		walk(n, func(n *html.Node) {
-			switch {
-			case n.Type == html.TextNode && strings.TrimSpace(n.Data) != "":
-				hasContent = true
-			case n.Type == html.ElementNode && n.DataAtom == atom.Img:
-				hasContent = true
-				if v, _ := attr(n, "src"); isRelative(v) {
-					relImg++
-				}
-			case n.Type == html.ElementNode && n.DataAtom == atom.H1 && h1 == "":
-				h1 = textOf(n)
+	imgs, hasContent := newImages(), false
+	var h1 strings.Builder
+	inH1 := false
+	eachToken(clean, func(t html.Token) {
+		switch {
+		case t.Type == html.TextToken:
+			hasContent = hasContent || strings.TrimSpace(t.Data) != ""
+			if inH1 {
+				h1.WriteString(t.Data)
 			}
-		})
-	}
+		case t.DataAtom == atom.Img:
+			hasContent = true
+			for _, a := range t.Attr {
+				if a.Key == "src" && isRelative(a.Val) {
+					imgs.add(a.Val)
+				}
+			}
+		case t.DataAtom == atom.H1: // H1 đầu tiên có chữ
+			inH1 = t.Type == html.StartTagToken && strings.TrimSpace(h1.String()) == ""
+		}
+	})
 	title := fmTitle
 	if title == "" {
-		title = h1
+		title = strings.Join(strings.Fields(h1.String()), " ")
 	}
+
+	uris, missing, dup := imgs.resolve(embed)
+	clean = embedMarkdown(clean, uris) // sau sanitize: chỉ <img> có ảnh bị viết lại
 
 	var page strings.Builder
 	page.WriteString(`<!DOCTYPE html><html lang="vi"><head>`)
@@ -205,7 +252,7 @@ func (r *Renderer) renderMarkdown(src string) (Page, error) {
 		`<style data-marko-ui>` + r.theme + `</style></head><body><main data-marko-root>`)
 	page.WriteString(clean)
 	page.WriteString(`</main></body></html>`)
-	return Page{HTML: page.String(), CSP: r.CSP("markdown"), Title: title, Warnings: warnings(relImg, 0, scripts), Empty: !hasContent}, nil
+	return Page{HTML: page.String(), CSP: r.CSP("markdown"), Title: title, Warnings: warnings(missing, dup, 0, scripts), Empty: !hasContent}, nil
 }
 
 func walk(n *html.Node, fn func(*html.Node)) {
@@ -213,4 +260,23 @@ func walk(n *html.Node, fn func(*html.Node)) {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		walk(c, fn)
 	}
+}
+
+const maxHighlight = 256 << 10
+
+// limitHighlight bỏ ngôn ngữ của các code block sau maxHighlight byte: chroma tốn khoảng 4 giây mỗi MB.
+func limitHighlight(doc ast.Node) {
+	left := maxHighlight
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if c, ok := n.(*ast.FencedCodeBlock); ok && entering && c.Info != nil {
+			for i := 0; i < c.Lines().Len() && left >= 0; i++ {
+				s := c.Lines().At(i)
+				left -= s.Len()
+			}
+			if left < 0 {
+				c.Info = nil
+			}
+		}
+		return ast.WalkContinue, nil
+	})
 }

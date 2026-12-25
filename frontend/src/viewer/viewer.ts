@@ -160,12 +160,22 @@ function paintHighlights() {
 
 /* ---------- 5. Anchor ---------- */
 
+// shortcut: tìm gần đúng chạy trên luồng chính, file HTML 2 MB đổi chữ liên tục và có hàng trăm thread mất vị trí thì mỗi lần đổi tốn dưới 1 s; khi gặp thật thì chuyển sang Worker.
+let cacheText = ""
+const posCache = new Map<string, { start: number; end: number } | null>()
+
 function resolveAll(force: boolean) {
   const idx = getIndex()
+  if (idx.text !== cacheText) {
+    cacheText = idx.text
+    posCache.clear()
+  }
   const next = new Map<string, Resolved>()
   const results: ResolvedResult[] = []
   for (const [id, anchor] of anchors) {
-    const pos = resolveAnchor(idx.text, anchor)
+    const key = JSON.stringify(anchor)
+    if (!posCache.has(key)) posCache.set(key, resolveAnchor(idx.text, anchor))
+    const pos = posCache.get(key)!
     const range = pos ? offsetsToRange(idx, pos.start, pos.end) : null
     if (pos && range) {
       next.set(id, { ...pos, range })
@@ -176,9 +186,9 @@ function resolveAll(force: boolean) {
   }
   resolved = next
   paintHighlights()
-  const key = JSON.stringify(results)
-  if (force || key !== lastResultsKey) {
-    lastResultsKey = key
+  const resultsKey = JSON.stringify(results)
+  if (force || resultsKey !== lastResultsKey) {
+    lastResultsKey = resultsKey
     post({ type: "marko:anchors-resolved", results })
   }
 }

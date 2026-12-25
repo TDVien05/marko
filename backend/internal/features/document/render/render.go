@@ -14,14 +14,15 @@ import (
 )
 
 // RendererVersion tăng khi đổi cách render, để ETag cũ mất hiệu lực.
-const RendererVersion = "1"
+const RendererVersion = "2"
 
 //go:embed theme.css
 var ThemeCSS string
 
 type Warning struct {
-	Code  string `json:"code"`
-	Count int    `json:"count"`
+	Code  string   `json:"code"`
+	Count int      `json:"count"`
+	Names []string `json:"names,omitempty"` // chỉ hai mã ảnh: tên file cuối, tối đa 50
 }
 
 type Page struct {
@@ -74,11 +75,16 @@ func (r *Renderer) CSP(format string) string {
 }
 
 func (r *Renderer) Render(format, content string) (Page, error) {
+	return r.RenderWith(format, content, nil)
+}
+
+// RenderWith nhúng ảnh tương đối qua embed; embed nil thì không nhúng ảnh nào.
+func (r *Renderer) RenderWith(format, content string, embed Embed) (Page, error) {
 	switch format {
 	case "markdown":
-		return r.renderMarkdown(content)
+		return r.renderMarkdown(content, embed)
 	case "html":
-		return r.renderHTML(content)
+		return r.renderHTML(content, embed)
 	}
 	return Page{}, fmt.Errorf("format không hỗ trợ: %s", format)
 }
@@ -96,16 +102,26 @@ func isRelative(u string) bool {
 	return true
 }
 
-func warnings(relImg, relAsset, scripts int) []Warning {
+func names(s []string) []string {
+	if len(s) > 50 {
+		return s[:50]
+	}
+	return s
+}
+
+func warnings(missing, dup []string, relAsset, scripts int) []Warning {
 	out := []Warning{}
-	if relImg > 0 {
-		out = append(out, Warning{"RELATIVE_IMAGES", relImg})
+	if len(missing) > 0 {
+		out = append(out, Warning{"RELATIVE_IMAGES", len(missing), names(missing)})
+	}
+	if len(dup) > 0 {
+		out = append(out, Warning{"DUPLICATE_IMAGES", len(dup), names(dup)})
 	}
 	if relAsset > 0 {
-		out = append(out, Warning{"RELATIVE_ASSETS", relAsset})
+		out = append(out, Warning{Code: "RELATIVE_ASSETS", Count: relAsset})
 	}
 	if scripts > 0 {
-		out = append(out, Warning{"SCRIPTS_REMOVED", scripts})
+		out = append(out, Warning{Code: "SCRIPTS_REMOVED", Count: scripts})
 	}
 	return out
 }

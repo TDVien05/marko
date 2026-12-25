@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Frame, type Page, type Request } from "@playwright/test"
-import { apiFor, createProject, documentDetail, threadsOf, uploadApi } from "./support/api"
-import { BASE_URL, IS_PROD_BUILD, recordProject, storagePath, url } from "./support/env"
+import { addMember, apiFor, createProject, createThreadApi, docVersionId, documentDetail, threadsOf, uploadApi } from "./support/api"
+import { BASE_URL, IS_PROD_BUILD, readState, recordProject, storagePath, url } from "./support/env"
 import { readHighlightTexts, threadWith, waitReaderReady } from "./support/ui"
 
 // SPEC mục 12: cách ly nội dung (mục 5 và 6) và postMessage giả (mục 6).
@@ -12,6 +12,7 @@ let attackHtmlId = ""
 let attackHtmlVersionId = ""
 let attackMdId = ""
 let forgedId = ""
+let attackMdVersionId = ""
 const contexts: BrowserContext[] = []
 
 async function ctxFor(browser: Browser): Promise<BrowserContext> {
@@ -37,7 +38,10 @@ test.describe.serial("cách ly và message giả", () => {
     attackHtmlId = h.document!.id
     attackHtmlVersionId = (await documentDetail(api, attackHtmlId)).versions[0].id
     attackMdId = (await uploadApi(api, `/api/projects/${projectId}/documents`, "attack.md", "attack.md")).document!.id
+    attackMdVersionId = await docVersionId(api, attackMdId)
     forgedId = (await uploadApi(api, `/api/projects/${projectId}/documents`, "forged.html", "forged.html")).document!.id
+    // B comment trên attack.md để A (người upload) có thông báo chưa đọc cho thread đó.
+    await addMember(projectId, "b", readState().users.b.email)
   })
 
   test.afterAll(async () => {
@@ -136,5 +140,31 @@ test.describe.serial("cách ly và message giả", () => {
     await expect(threadWith(page, "Đoạn này chỉ để có văn bản")).toHaveCount(0)
     // Không có highlight nào do message giả tạo ra.
     expect(await readHighlightTexts(frame)).toEqual([])
+  })
+  test("marko:thread-click giả cho thread có thông báo chưa đọc: không có request ghi, thông báo vẫn chưa đọc", async ({ browser }) => {
+    const b = await apiFor("b")
+    const { threadId } = await createThreadApi(b, attackMdId, attackMdVersionId, "Đoạn", "B comment để test message giả")
+    await b.dispose()
+
+    const ctx = await ctxFor(browser)
+    const page = await ctx.newPage()
+    const requests: Request[] = []
+    page.on("request", (r) => requests.push(r))
+    await page.goto(`/p/${projectId}/d/${attackMdId}`)
+    const frame = await waitReaderReady(page, "Đoạn này phải hiển thị như văn bản thường.")
+    // Script trong iframe tự gửi thread-click: đây là message không tin cậy (SPEC 6.3 mục 5).
+    await frame.evaluate((id) => window.parent.postMessage({ type: "marko:thread-click", id }, "*"), threadId)
+    // Bằng chứng trang cha đã nhận message: thread được chọn, URL có ?thread= (không có ghi nào).
+    await expect(page).toHaveURL(new RegExp(`[?&]thread=${threadId}`), { timeout: 5_000 })
+
+    expect(requests.filter(WRITE)).toEqual([])
+    const a = await apiFor("a")
+    const res = await a.get("/api/notifications")
+    expect(res.status()).toBe(200)
+    const list = (await res.json()) as { items: { threadId: string | null; read: boolean }[] }
+    const item = list.items.find((n) => n.threadId === threadId)
+    expect(item, "A phải có thông báo cho thread này").toBeDefined()
+    expect(item!.read).toBe(false)
+    await a.dispose()
   })
 })

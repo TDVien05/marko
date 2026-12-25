@@ -72,7 +72,8 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | AUTH-3 | P0 | Email được chuẩn hoá (bỏ khoảng trắng, chữ thường) và là duy nhất. Hai cách đăng nhập cùng một email đã xác minh vào cùng một tài khoản |
 | AUTH-4 | P0 | Lần đầu đăng nhập bằng email, người dùng phải nhập tên hiển thị |
 | AUTH-5 | P0 | Đăng xuất. Session hết hạn sau 30 ngày không hoạt động |
-| AUTH-6 | P1 | Xoá tài khoản: xoá dữ liệu cá nhân, comment còn lại hiện tác giả là "Người dùng đã xoá" |
+| AUTH-6 | P1 | Tự xoá tài khoản ở trang Tài khoản: xoá dữ liệu cá nhân, comment còn lại hiện tác giả là "Người dùng đã xoá". Project mà mình là admin duy nhất và còn thành viên khác thì phải chuyển quyền trước; project chỉ có mình thì bị xoá theo, sau khi cảnh báo. Đã làm |
+| AUTH-7 | P1 | Đổi tên hiển thị (1 đến 100 ký tự) ở trang Tài khoản. Chữ `@Tên cũ` trong comment đã gõ không đổi theo. Đã làm |
 
 ### 4.2 Project
 
@@ -91,16 +92,17 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | INV-2 | P0 | Kết quả báo riêng từng email: đã gửi, sai định dạng, đã là thành viên, hoặc gửi lỗi |
 | INV-3 | P0 | Lời mời hết hạn sau 7 ngày và chỉ dùng được một lần |
 | INV-4 | P0 | Chỉ tài khoản có email **trùng** email được mời mới nhận được lời mời |
-| INV-5 | P0 | Mở link chỉ hiện trang xác nhận. Người dùng phải bấm "Tham gia" thì mới vào project, vì bộ quét email có thể tự mở link |
-| INV-6 | P0 | Admin xem lời mời đang chờ, gửi lại (link cũ mất hiệu lực, tính lại hạn) hoặc thu hồi |
+| INV-5 | P0 | Mở link chỉ hiện trang xác nhận. Người dùng chọn "Tham gia" hoặc "Từ chối"; phải bấm "Tham gia" thì mới vào project, vì bộ quét email có thể tự mở link |
+| INV-6 | P0 | Admin xem lời mời đang chờ, đã từ chối hoặc hết hạn, gửi lại (link cũ mất hiệu lực, tính lại hạn) hoặc thu hồi |
 | INV-7 | P0 | Mời lại email đang có lời mời chờ thì xử lý như gửi lại, không tạo bản ghi trùng |
+| INV-8 | P1 | Người được mời thấy lời mời đang chờ (còn hạn) ngay trong app, ở trang danh sách project, và tham gia hoặc từ chối được mà không cần mở link trong email. Đã làm |
 
 **Luồng nhận lời mời**
 
 1. Người nhận bấm link trong email.
 2. Chưa đăng nhập: chuyển sang đăng nhập với email điền sẵn, xong quay lại trang lời mời.
-3. Đăng nhập đúng email: hiện tên project, người mời và nút "Tham gia".
-4. Đăng nhập sai email: báo "Lời mời này gửi tới a***@example.com" kèm nút đổi tài khoản.
+3. Đăng nhập đúng email: hiện tên project, người mời, nút "Tham gia" và nút "Từ chối". Từ chối thì admin thấy "Đã từ chối" và có thể gửi lại.
+4. Đăng nhập sai email: báo "Lời mời này gửi tới a***@example.com" kèm nút đổi tài khoản, kể cả khi tài khoản đang dùng đã là thành viên của project.
 5. Token hết hạn, bị thu hồi hoặc đã dùng: báo rõ và gợi ý liên hệ admin. Nếu người dùng đã là thành viên thì chuyển thẳng vào project.
 
 ### 4.4 Tài liệu
@@ -109,13 +111,13 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 |---|---|---|
 | DOC-1 | P0 | Admin kéo thả hoặc chọn file `.md`, `.markdown`, `.html`, `.htm`. Tối đa 2 MB mỗi file, 10 file mỗi lần |
 | DOC-2 | P0 | File phải là UTF-8 hợp lệ và không rỗng. File lỗi bị từ chối riêng, không ảnh hưởng file khác trong cùng lần upload |
-| DOC-3 | P0 | Tiêu đề lấy theo thứ tự: `title` trong frontmatter (Markdown) hoặc `<title>` (HTML) → H1 đầu tiên → tên file. Admin đổi được |
+| DOC-3 | P0 | Tiêu đề lấy theo thứ tự: `title` trong frontmatter (Markdown; khối giữa hai dòng `---` đầu file chỉ là frontmatter khi dòng đầu không trống và mọi dòng không thụt lề đều là `key:`, `- mục` hoặc `# ghi chú`, còn lại là nội dung và vẫn được hiện) hoặc `<title>` (HTML) → H1 đầu tiên → tên file. Admin đổi được |
 | DOC-4 | P0 | Danh sách tài liệu hiện tiêu đề, loại file, số thread đang mở, người và thời điểm cập nhật |
 | DOC-5 | P0 | Admin upload version mới cho tài liệu có sẵn. Phải cùng loại file (Markdown hoặc HTML). Trùng tên file **không** tự ghi đè, admin phải chọn rõ "Upload version mới" |
 | DOC-6 | P0 | Thành viên xem và tải được mọi version. Version cũ chỉ đọc, chỉ hiện các thread tạo trên chính version đó |
 | DOC-7 | P0 | Admin xoá tài liệu sau khi xác nhận. Xoá vĩnh viễn, gồm mọi version và comment |
-| DOC-8 | P0 | Sau khi upload, hiện cảnh báo nếu file có ảnh, script hoặc CSS đường dẫn tương đối (không tải được), hoặc script trong Markdown bị loại bỏ |
-| DOC-9 | P1 | Upload ảnh kèm tài liệu và tự khớp với đường dẫn tương đối |
+| DOC-8 | P0 | Sau khi upload, hiện cảnh báo nếu file có ảnh còn thiếu (đếm số file khác nhau, kèm tên), hai ảnh cùng tên file ở khác thư mục, script hoặc CSS đường dẫn tương đối (không tải được), hoặc script trong Markdown bị loại bỏ |
+| DOC-9 | P1 | Admin upload ảnh kèm tài liệu (PNG, JPEG, GIF, WebP, tối đa 2 MB mỗi ảnh, 7 MB và 50 ảnh mỗi tài liệu). Ảnh khớp với đường dẫn tương đối theo **tên file cuối**, không phân biệt hoa thường; thư mục bị bỏ qua. Ảnh gắn vào version mới nhất và version sau dùng lại được. Thay ảnh: upload ảnh trùng tên. File tải về không kèm ảnh. Đã làm |
 | DOC-10 | P2 | So sánh khác biệt giữa hai version |
 
 ### 4.5 Trang đọc
@@ -128,7 +130,7 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | VIEW-4 | P0 | Mục lục tự sinh từ H1–H3, đánh dấu mục đang đọc. Ẩn khi có dưới 2 heading |
 | VIEW-5 | P0 | HTML giữ CSS của file. Nếu file không có CSS nào thì dùng theme của Markdown |
 | VIEW-6 | P0 | Link ngoài mở tab mới. Link `#muc` cuộn trong tài liệu |
-| VIEW-7 | P0 | Ảnh lỗi hoặc đường dẫn tương đối hiện khung thay thế kèm alt text |
+| VIEW-7 | P0 | Ảnh lỗi hoặc đường dẫn tương đối chưa có ảnh hiện khung thay thế kèm alt text |
 | VIEW-8 | P1 | Dark mode cho giao diện và Markdown. HTML giữ màu gốc |
 | VIEW-9 | P1 | Sơ đồ Mermaid và công thức toán KaTeX trong Markdown |
 
@@ -156,10 +158,11 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | ID | Ưu tiên | Yêu cầu |
 |---|---|---|
 | NOTI-1 | P0 | Gửi email khi: được @mention, có trả lời trong thread mình từng tham gia, hoặc có thread mới trên tài liệu mình đã upload |
-| NOTI-2 | P0 | Không gửi cho chính người thực hiện. Mỗi người nhận tối đa một email cho một comment, dù khớp nhiều điều kiện |
-| NOTI-3 | P0 | Email gồm người viết, tên tài liệu, đoạn trích, nội dung và link tới thread |
+| NOTI-2 | P0 | Không gửi cho chính người thực hiện. Mỗi người có tối đa một thông báo cho một comment, dù khớp nhiều điều kiện. Email gộp theo (người nhận, tài liệu): nhiều thông báo trong khoảng `NOTIFY_DELAY` thành một email, mỗi mục có link riêng |
+| NOTI-3 | P0 | Email một mục gồm người viết, tên tài liệu, đoạn trích, nội dung và link tới thread. Email gộp có tiêu đề "N thông báo mới trong tài liệu" và liệt kê tối đa 20 mục |
 | NOTI-4 | P0 | Mỗi người tắt được email của từng project. Email lời mời và đăng nhập không bị ảnh hưởng |
-| NOTI-5 | P1 | Hộp thông báo trong app và gộp nhiều comment vào một email |
+| NOTI-5 | P1 | Hộp thông báo trong app (chuông): thông báo mention, trả lời, thread mới và version mới, đánh dấu đã đọc từng cái hoặc tất cả. Đã làm |
+| NOTI-6 | P1 | Báo cho người đã comment trong tài liệu khi có version mới. Đã làm |
 
 ## 5. Màn hình
 
@@ -169,6 +172,7 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | `/` | Chưa đăng nhập: trang giới thiệu. Đã đăng nhập: danh sách project, nút tạo project |
 | `/privacy`, `/terms` | Chính sách quyền riêng tư, điều khoản. Xem được khi chưa đăng nhập |
 | `/invite/[token]` | Xác nhận lời mời |
+| `/account` | Đổi tên hiển thị, xoá tài khoản |
 | `/p/[projectId]` | Danh sách tài liệu, vùng upload (admin) |
 | `/p/[projectId]/members` | Thành viên, lời mời đang chờ. Member chỉ xem danh sách thành viên |
 | `/p/[projectId]/settings` | Tên, mô tả, xoá project (admin); tắt email, rời project (mọi người) |
@@ -215,7 +219,10 @@ HTML ----> parse, bỏ base / meta refresh / meta CSP -------+
 ```
 
 - Chỉ lưu file gốc. HTML được tạo khi có request, nên khi vá lỗi sanitizer thì mọi tài liệu cũ được vá theo.
-- Response dùng `Cache-Control: private, no-cache` và ETag gồm ID version và phiên bản renderer. Quyền luôn được kiểm tra trước khi trả `304`.
+- Ảnh cục bộ (bảng `document_images`) được nhúng **sau** sanitize: chỉ thẻ `<img>` có ảnh khớp bị viết lại, `src` thành `data:<loại ảnh trong database>;base64,...`, phần còn lại của trang giữ nguyên từng byte. Trong HTML thì `srcset` và `sizes` của ảnh được nhúng bị bỏ. Hai đường dẫn khác thư mục cùng tên file thì không nhúng ảnh nào (`DUPLICATE_IMAGES`). Tổng dữ liệu nhúng tối đa 10 MB mỗi trang, tính theo từng lần xuất hiện; quá thì giữ `src` gốc. Không hỗ trợ `<picture>`, ảnh nền CSS, SVG hay ảnh do script tạo.
+- Response dùng `Cache-Control: private, no-cache` và ETag gồm ID version và phiên bản renderer, thêm hash các ảnh đang dùng nếu có (đổi ảnh thì ETag đổi). Quyền luôn được kiểm tra trước khi trả `304`.
+- Mọi tài liệu được render trong **tiến trình con** của chính binary (`MARKO_RENDER_CHILD=1`), chỉ nhận hai biến môi trường `MARKO_RENDER_CHILD` và `GOMAXPROCS`, không có `DATABASE_URL` hay khoá API. Quá hạn thì bị giết, với bất kỳ mẫu file nào. Hạn là `2 giây + 6 µs mỗi byte` khi upload (2 MB là khoảng 14,6 giây), gấp đôi khi mở tài liệu đã nhận. Con dùng tối đa 1 GB RAM, trang ra quá 64 MB cũng bị từ chối. Quá hạn, quá bộ nhớ hay thẻ HTML lồng quá 512 cấp trả 400 `DOCUMENT_TOO_COMPLEX`; tài liệu đã nhận mà quá hạn thì 10 phút sau đó trả 400 ngay.
+- Hàng đợi render nằm trong bộ nhớ: mỗi người một lượt, cả server một lượt cho upload và hai lượt cho mở tài liệu, chờ tối đa 20 giây (quá thì 429 nếu lượt trước của chính người đó chưa xong, 503 `BUSY` nếu hàng chung đầy). Mỗi người có ngân sách 2 phút render mỗi giờ. Tô màu code dừng sau 256 KB code cộng dồn trong một tài liệu.
 - Khi upload, nội dung được chuẩn hoá Unicode về NFC và xuống dòng về `\n`. Tiếng Việt có hai cách mã hoá dấu, không chuẩn hoá thì việc tìm lại đoạn văn có thể sai. File tải về là bản đã chuẩn hoá.
 
 ### 6.3 Cách ly nội dung
@@ -244,6 +251,8 @@ HTML:      script-src 'unsafe-inline' 'unsafe-eval' https: blob:; worker-src blo
 4. **Trang cha giữ toàn bộ dữ liệu và lời gọi API.** Iframe không nhận token, session hay nội dung comment, chỉ nhận ID thread và anchor.
 5. **Message từ iframe là không tin cậy**, vì script trong file HTML có thể giả mạo. Trang cha kiểm tra schema và giới hạn độ dài. Không message nào được tự gửi dữ liệu lên server: tạo comment luôn cần người dùng bấm nút trên giao diện của app.
 6. **Script không gọi được mạng** (`fetch`, WebSocket). Biểu đồ phải có dữ liệu nằm sẵn trong file. `localStorage` được thay bằng bản lưu trong bộ nhớ để các file có nút đổi theme không bị lỗi.
+
+Ảnh nhúng bằng `data:` nên CSP không đổi. Không có endpoint đọc ảnh riêng: ảnh chỉ ra ngoài qua `/render`, đã kiểm tra membership. Script của file HTML đọc được ảnh nhúng như đọc nội dung tài liệu.
 
 **Rủi ro chấp nhận với file HTML:** script vẫn gửi được dữ liệu ra ngoài qua URL ảnh. Thứ nó đọc được chỉ có nội dung tài liệu, đoạn đang bôi đen và anchor (gồm đoạn trích đã được comment). Script cũng có thể vẽ giao diện giả bên trong khung tài liệu.
 
@@ -281,12 +290,14 @@ Trang cha chỉ nhận message có `event.source` đúng là iframe đó và ki�
 **Thuật toán tìm lại đoạn văn**, chạy trong iframe mỗi khi mở tài liệu và mỗi khi script của file HTML làm thay đổi DOM:
 
 1. Nếu văn bản tại `start..end` bằng `exact` và `prefix`, `suffix` đều khớp: dùng vị trí đó.
-2. Tìm mọi vị trí của `exact`. Không có vị trí nào: orphan.
-3. Chấm điểm mỗi vị trí bằng số ký tự liên tiếp khớp với `prefix` (tính ngược từ cuối) cộng với `suffix` (tính từ đầu).
-4. Có đúng một vị trí thì dùng luôn. Có nhiều vị trí thì chọn vị trí có điểm cao nhất, nếu điểm đó là duy nhất.
-5. Điểm cao nhất bị trùng: orphan. Thà báo mất vị trí còn hơn gắn comment vào sai chỗ.
+2. Tìm mọi vị trí của `exact`. Chấm điểm mỗi vị trí bằng số ký tự liên tiếp khớp với `prefix` (tính ngược từ cuối) cộng với `suffix` (tính từ đầu), cộng thêm 64 điểm nếu trọn `prefix` hoặc trọn `suffix` còn nguyên.
+2a. Tìm các vùng nằm giữa 16 ký tự cuối của `prefix` và 16 ký tự đầu của `suffix` mà nội dung không còn là `exact` (kể cả vùng rỗng khi đoạn đã bị xoá) và còn nguyên ít nhất một phía ngữ cảnh: đoạn được góp ý có thể đã được sửa hoặc xoá ngay tại đó. Các vùng này cùng các bản nguyên văn ở bước 2 là đối thủ của nhau. Điểm cao nhất bị trùng thì orphan (trừ vùng nằm đúng vị trí cũ). Còn một đối thủ khác có ngữ cảnh còn nguyên mà gần `start` cũ hơn bên thắng thì cũng orphan, vì có thể đây là mục khác trong tài liệu có mục lặp. Bên thắng là vùng thì chỉ dùng khi giống `exact` từ 0,6 và không còn bản nguyên văn nào có một phía ngữ cảnh nguyên vẹn (nếu còn, vùng đó có thể là mục mới cùng mẫu chèn ngay phía trên), không thì orphan, không nhảy sang bản giống hệt ở chỗ khác; vùng rỗng (đã bị xoá) cho orphan, trừ khi còn đúng một bản nguyên văn và điểm ngữ cảnh của bản đó dưới 8: khi đó coi là đoạn được chuyển chỗ và đi theo nó.
+3. Có đúng một vị trí thì dùng luôn, trừ khi `exact` ngắn hơn 32 ký tự: khi đó điểm ngữ cảnh phải đạt ít nhất `min(16, độ dài prefix + suffix)`, nếu không thì chuyển sang bước 4. Có nhiều đối thủ thì chọn điểm cao nhất, nếu điểm đó là duy nhất. Điểm cao nhất bị trùng, hoặc không phía nào còn nguyên mà hơn đối thủ thứ hai dưới 8 điểm: orphan.
+4. **Tìm gần đúng** khi không có vị trí nguyên văn (kết quả vẫn là orphan nếu một vùng ở bước 2a gần vị trí cũ hơn mà không phải chính nó). Điểm đầu của đoạn là chỗ ngay sau mọi lần xuất hiện của 16 ký tự cuối của `prefix`, cộng (khi `exact` từ 32 ký tự) chỗ khớp 16 ký tự đầu của `exact`; điểm cuối đối xứng với `suffix` và 16 ký tự cuối của `exact`. Đoạn ở đầu hoặc cuối tài liệu (`prefix` hoặc `suffix` ngắn hơn 16) chỉ nhận khi khớp đúng đầu hoặc cuối văn bản. Mỗi cặp đầu và cuối cho một ứng viên, dài ít nhất 0,6 lần `exact`.
+5. Ứng viên bị loại nếu giống phần **liền sau** `exact` (từ 8 ký tự trở lên) hơn giống chính `exact` (và đối xứng ở phía trước): đoạn đó đã bị xoá, thứ còn lại chỉ là dòng kế bên. Còn lại thì tính độ giống `1 - Levenshtein / độ dài lớn hơn` (theo ký tự với `exact` đến 200 ký tự, theo từ nếu dài hơn); cần ít nhất 0,6 khi cả hai biên có ngữ cảnh, 0,8 khi chỉ một biên.
+6. Chọn ứng viên có điểm (độ giống cộng tỉ lệ khớp ngữ cảnh) cao nhất; nếu có ứng viên không chồng lấn kém dưới 0,15 thì orphan. Thà báo mất vị trí còn hơn gắn comment vào sai chỗ.
 
-Orphan vẫn hiện trong panel với đoạn trích gốc, nhãn "Đoạn gốc đã thay đổi" và link tới version ban đầu. Vẫn trả lời và resolve được. Kết quả tìm **không** ghi vào database, nên anchor gốc luôn nguyên vẹn. Tìm gần đúng khi đoạn văn bị sửa nhẹ là P1.
+Orphan vẫn hiện trong panel với đoạn trích gốc, nhãn "Đoạn gốc đã thay đổi" và link tới version ban đầu. Vẫn trả lời và resolve được. Kết quả tìm **không** ghi vào database, nên anchor gốc luôn nguyên vẹn.
 
 Tô nền bằng CSS Custom Highlight API để không sửa DOM của tài liệu. Trình duyệt không hỗ trợ thì vẫn dùng được panel, chỉ không có tô nền.
 
@@ -331,6 +342,7 @@ create table invitations (
   invited_by   uuid references users on delete set null,
   expires_at   timestamptz not null,
   accepted_at  timestamptz,
+  declined_at  timestamptz,          -- người nhận từ chối; gửi lại hoặc mời lại thì về null
   send_failed  boolean not null default false,
   created_at   timestamptz not null default now()
 );
@@ -360,6 +372,19 @@ create table document_versions (
   unique (document_id, number),
   unique (document_id, id)
 );
+
+create table document_images (
+  id             uuid primary key,   -- đổi mỗi lần thay ảnh, dùng cho ETag
+  document_id    uuid not null,
+  version_number integer not null,   -- version mới nhất lúc upload
+  name           text not null,      -- tên file cuối, NFC, chữ thường
+  content_type   text not null check (content_type in ('image/png', 'image/jpeg', 'image/gif', 'image/webp')),
+  data           bytea not null check (octet_length(data) between 1 and 2097152),
+  created_at     timestamptz not null default now(),
+  unique (document_id, name, version_number),
+  foreign key (document_id, version_number) references document_versions (document_id, number) on delete cascade
+);
+-- ảnh hiệu lực của version N: với mỗi name, dòng có version_number <= N lớn nhất
 
 create table threads (
   id           uuid primary key,
@@ -391,12 +416,33 @@ create table comment_mentions (
   user_id     uuid not null references users on delete cascade,
   primary key (comment_id, user_id)
 );
+
+-- Thông báo trong app. Mỗi người tối đa một dòng cho một comment; email gộp theo (user_id, document_id).
+create table notifications (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references users on delete cascade,
+  document_id   uuid not null references documents on delete cascade,
+  comment_id    uuid references comments on delete cascade,
+  version_id    uuid references document_versions on delete cascade,
+  kind          text not null check (kind in ('mention', 'reply', 'thread', 'version')),
+  created_at    timestamptz not null default now(),
+  read_at       timestamptz,
+  email_done_at timestamptz,                        -- đã gửi, hoặc quyết định không gửi
+  email_claimed_until timestamptz,                  -- một bản đang gửi giữ dòng đến mốc này (1 phút); hết mốc mà chưa xong thì gửi lại
+  email_after   timestamptz not null default now(), -- mốc tính thời gian chờ, lùi lại khi gửi lỗi
+  email_tries   smallint not null default 0,
+  check (num_nonnulls(comment_id, version_id) = 1),
+  unique (comment_id, user_id)
+);
 ```
 
 **Quy tắc cần transaction**
 
 - **Tạo project:** tạo `projects` và membership admin cùng lúc.
 - **Nhận lời mời:** khoá dòng lời mời, kiểm tra hạn và email, tạo membership, ghi `accepted_at`.
+- **Nhận lời mời trong app:** như trên nhưng tìm theo `id` và email của người đang đăng nhập.
+- **Thông báo:** ghi trong cùng transaction với comment hoặc version; mỗi người một dòng cho một comment.
+- **Xoá tài khoản:** khoá các project của mình (theo id) rồi khoá dòng user, tính lại project chỉ mình là admin, rồi xoá. Mọi transaction khác khoá project trước mọi thứ khác (`projects.Touch` là câu lệnh đầu).
 - **Đổi vai trò, xoá thành viên, rời project:** khoá dòng `projects` rồi mới đếm admin. Nếu không, hai admin rời cùng lúc sẽ để lại project không có admin.
 - **Upload version mới:** khoá dòng `documents` rồi lấy số version kế tiếp.
 - **Tạo thread:** tạo thread, comment đầu tiên và mention cùng lúc.
@@ -421,12 +467,22 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 | `POST /api/invitations/:id/resend` | Admin | Gửi lại |
 | `DELETE /api/invitations/:id` | Admin | Thu hồi |
 | `POST /api/invitations/accept` | Đúng email | Nhận lời mời, token nằm trong body |
+| `POST /api/invitations/decline`, `POST /api/invitations/:id/decline` | Đúng email | Từ chối lời mời |
+| `GET /api/invitations` | Đăng nhập | Lời mời đang chờ gửi tới email của tôi |
+| `POST /api/invitations/:id/accept` | Đúng email | Nhận lời mời trong app |
+| `PATCH /api/auth/me` | Đăng nhập | Đổi tên hiển thị |
+| `GET /api/auth/me/deletion` | Đăng nhập | Xem tác động của việc xoá tài khoản |
+| `DELETE /api/auth/me` | Đăng nhập | Xoá tài khoản |
+| `GET /api/notifications` | Đăng nhập | Hộp thông báo (50 mới nhất) và số chưa đọc |
+| `POST /api/notifications/read` | Đăng nhập | Đánh dấu đã đọc theo `ids` hoặc `upTo` |
 | `GET /api/projects/:id/documents` | Member | Danh sách tài liệu |
 | `POST /api/projects/:id/documents` | Admin | Upload **một** file. Client gọi một lần cho mỗi file |
 | `GET /api/documents/:id` | Member | Metadata và danh sách version |
 | `PATCH /api/documents/:id` | Admin | Đổi tiêu đề |
 | `DELETE /api/documents/:id` | Admin | Xoá |
 | `POST /api/documents/:id/versions` | Admin | Upload version mới |
+| `POST /api/documents/:id/images` | Admin | Upload **một** ảnh (field `file`) cho version mới nhất. Trả `{warnings}` còn lại. 415 nếu không phải PNG, JPEG, GIF, WebP (xét theo nội dung); 413 nếu quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB; 400 nếu tài liệu không dùng ảnh tên này, tên trùng thư mục hoặc quá 50 ảnh |
+| `GET /api/documents/:id/warnings` | Admin | Cảnh báo của version mới nhất, tính theo ảnh đã có |
 | `GET /api/versions/:id/render` | Member | HTML cho iframe |
 | `GET /api/versions/:id/download` | Member | File gốc, luôn là `attachment` |
 | `GET /api/documents/:id/threads` | Member | Mọi thread và comment, hỗ trợ ETag cho polling |
@@ -457,7 +513,7 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 - **Session:** cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Request thay đổi dữ liệu phải kiểm tra header `Origin`.
 - **IDOR:** mọi truy vấn theo ID phải lần ngược về project và kiểm tra membership. `version_id` và người được mention phải thuộc đúng project.
 - **Comment:** hiển thị dạng văn bản, không render HTML. Link tự động chỉ nhận `http` và `https`.
-- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; comment 30/phút mỗi người.
+- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; ảnh 200/giờ mỗi người; thời gian render 2 phút/giờ mỗi người; comment 30/phút mỗi người.
 - **Email:** escape mọi dữ liệu do người dùng nhập, gồm tên project và tên hiển thị.
 - **Rủi ro chấp nhận:** ảnh, font và CSS ngoài khiến máy chủ bên thứ ba thấy IP người đọc. Đặt `Referrer-Policy: no-referrer` trên iframe để không lộ URL tài liệu.
 
@@ -472,10 +528,10 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Trình duyệt | Hai phiên bản mới nhất của Chrome, Edge, Firefox, Safari, gồm cả mobile |
 | Accessibility | WCAG 2.2 AA cho giao diện Marko. Mọi thread dùng được bằng bàn phím qua panel. Không phân biệt trạng thái chỉ bằng màu |
 | Ngôn ngữ | Giao diện tiếng Việt. Tài liệu ngôn ngữ nào cũng được |
-| Sao lưu | Database sao lưu hằng ngày, giữ 7 ngày, có thử khôi phục trước khi ra mắt |
+| Sao lưu | Database sao lưu hằng ngày bằng `scripts/backup.sh` (giữ 7 bản mới nhất), thử khôi phục bằng `scripts/restore-check.sh`. Xem README |
 | Theo dõi | Ghi log lỗi server và lỗi gửi email. Không ghi nội dung tài liệu hay comment |
 
-**Gửi email lỗi** không được làm hỏng thao tác chính: comment vẫn được lưu và lỗi được ghi log. Với lời mời, admin thấy trạng thái lỗi và gửi lại được.
+**Gửi email lỗi** không được làm hỏng thao tác chính: comment vẫn được lưu, thông báo trong app vẫn còn và lỗi được ghi log (không kèm nội dung). Email thông báo gửi lại tối đa 5 lần với thời gian chờ tăng dần. Với lời mời, admin thấy trạng thái lỗi và gửi lại được.
 
 ## 11. Trường hợp biên
 
@@ -488,7 +544,13 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Tài liệu bị xoá khi đang đọc | Lần polling kế tiếp nhận `404` và hiện "Tài liệu không còn tồn tại" |
 | Người bị xoá khỏi project được mời lại | Tạo membership mới, comment cũ vẫn thuộc về họ |
 | Mention người vừa rời project | Bỏ mention, vẫn lưu comment |
-| Sửa comment để thêm mention | Chỉ gửi email cho người mới được mention |
+| Sửa comment để thêm mention | Chỉ báo người mới được mention (hộp thông báo và email); nếu người đó đã có thông báo cho comment này thì nó thành chưa đọc |
+| Rời project hoặc comment bị xoá | Thông báo tương ứng biến mất khỏi hộp thông báo, số chưa đọc và email. Được mời lại thì thông báo cũ hiện lại |
+| Hai admin cùng xoá tài khoản | Một người xoá được; người kia nhận lỗi nếu trở thành admin duy nhất của project còn thành viên khác, hoặc nhận yêu cầu xem lại danh sách project bị xoá theo |
+| Tắt server | Chờ các email đang gửi dở rồi thoát; hàng chờ email nằm trong database nên bản chạy sau gửi tiếp. Bị giết giữa lúc gửi thì email đến muộn tối đa khoảng 1 phút, trùng tối đa một lần |
+| File nhỏ nhưng làm render quá hạn (bảng quá nhiều cột, nhiều ký hiệu định dạng chưa đóng, HTML lồng quá 512 cấp) | Từ chối bằng 400 `DOCUMENT_TOO_COMPLEX` trong hạn `2 giây + 6 µs/byte`, không ảnh hưởng người khác |
+| Hai ảnh cùng tên file ở khác thư mục (`a/x.png`, `b/x.png`) | Không nhúng ảnh nào, cảnh báo `DUPLICATE_IMAGES`; đổi tên một ảnh rồi upload lại tài liệu |
+| Thay ảnh sau khi đã có version mới hơn | Ảnh gắn vào version mới nhất; version cũ giữ ảnh của nó. Thay ảnh ở version cũ không hỗ trợ |
 | File không có nội dung hiển thị (Markdown rỗng sau sanitize, HTML không có chữ, ảnh hay script) | Từ chối upload và giải thích lý do |
 | HTML dựng nội dung bằng JavaScript | Hiển thị bình thường. Comment được tìm lại vị trí sau khi DOM thay đổi |
 | Đoạn được comment nằm trong tab đang ẩn | Thread vẫn có vị trí. Bấm vào thì báo đoạn này đang bị ẩn |
@@ -542,5 +604,5 @@ Bước 1 làm trước vì rủi ro kỹ thuật cao nhất nằm ở đó. N�
 | D2 | Admin upload version mới và giữ comment cũ? | Có | Nếu bỏ, phần anchor đơn giản hơn nhiều nhưng mỗi lần sửa là mất góp ý |
 | D3 | Có nhiều admin trong một project không? | Có, các admin ngang quyền, kể cả với người tạo | Thêm vai trò Owner không thể bị admin khác xoá |
 | D4 | Member có được upload không? | Không | Nới quyền ở DOC-1 và DOC-5 |
-| D5 | Ảnh đường dẫn tương đối có cần ngay không? | Không, chỉ nhận ảnh `https` và `data:` | Đưa DOC-9 lên P0 và thêm object storage |
+| D5 | Ảnh đường dẫn tương đối có cần ngay không? | Có, lưu trong Postgres và nhúng `data:` (DOC-9), không thêm object storage | Chuyển sang object storage nếu database và file sao lưu phình nhanh |
 | D6 | Cập nhật comment sau khoảng 10 giây có đủ không? | Đủ | Dùng WebSocket hoặc SSE, thêm hạ tầng |
