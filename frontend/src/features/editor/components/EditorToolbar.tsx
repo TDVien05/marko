@@ -13,7 +13,10 @@ import { completeUrl, isSafeUrl } from "../lib/url"
 
 const LEVELS = [1, 2, 3, 4] as const
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
-const Divider = () => <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
+/** Khung thanh công cụ dùng chung cho trình sửa Markdown và HTML. */
+export const toolbarClass = "flex shrink-0 items-center border-b bg-background px-2"
+export const toolbarRowClass = "flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto p-1 [scrollbar-width:none] [&_button]:h-8 [&_button[data-size=icon]]:w-8 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11"
+export const Divider = () => <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
 
 export const keys = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`)
 
@@ -28,7 +31,7 @@ export function ToolButton({ label, hint, icon, active, onClick, off }: {
   )
 }
 
-export function EditorToolbar({ editor, disabled, more }: { editor: Editor; disabled: boolean; more: React.ReactNode }) {
+export function EditorToolbar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -61,9 +64,12 @@ export function EditorToolbar({ editor, disabled, more }: { editor: Editor; disa
   })
 
   return (
-    <div role="group" aria-label="Định dạng" className="flex shrink-0 items-center gap-0.5 border-b bg-background px-2 py-1">
+    <div role="group" aria-label="Định dạng" className={toolbarClass}>
       {/* Màn hẹp thì thanh cuộn ngang; mép phải mờ dần để thấy là còn nút. */}
-      <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto p-1 [scrollbar-width:none] max-md:pr-8 max-md:mask-r-from-[calc(100%-1.5rem)] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
+      <div className={cn(toolbarRowClass, "max-md:pr-8 max-md:mask-r-from-[calc(100%-1.5rem)]")}>
+        {toggle("Hoàn tác", keys("Z"), <Undo2 aria-hidden />, false, () => run().undo().run(), disabled || !s.undo)}
+        {toggle("Làm lại", keys("Shift+Z"), <Redo2 aria-hidden />, false, () => run().redo().run(), disabled || !s.redo)}
+        <Divider />
         <Menu label="Kiểu đoạn" text={style} disabled={noBlocks} editor={editor}>
           <DropdownMenuItem onSelect={() => run().setParagraph().run()}>Đoạn văn</DropdownMenuItem>
           {LEVELS.map((level) => <DropdownMenuItem key={level} onSelect={() => run().setHeading({ level }).run()}>Tiêu đề {level}</DropdownMenuItem>)}
@@ -111,11 +117,7 @@ export function EditorToolbar({ editor, disabled, more }: { editor: Editor; disa
             </>
           ) : <DropdownMenuItem onSelect={() => run().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>Chèn bảng 3 × 3</DropdownMenuItem>}
         </Menu>
-        <Divider />
-        {toggle("Hoàn tác", keys("Z"), <Undo2 aria-hidden />, false, () => run().undo().run(), disabled || !s.undo)}
-        {toggle("Làm lại", keys("Shift+Z"), <Redo2 aria-hidden />, false, () => run().redo().run(), disabled || !s.redo)}
       </div>
-      {more}
     </div>
   )
 }

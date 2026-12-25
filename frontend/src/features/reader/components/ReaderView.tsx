@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { ArrowLeft, ChevronDown, Download, Eye, List, LogIn, MessageSquarePlus, Pencil, RefreshCw, X } from "lucide-react"
+import { ArrowLeft, ChevronDown, Download, Eye, List, LogIn, MessageSquare, MessageSquarePlus, Pencil, RefreshCw, X } from "lucide-react"
 import { toast } from "sonner"
 import { Logo } from "@/app/AppShell"
 import { LoadingState } from "@/components/states"
@@ -11,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -46,6 +46,9 @@ const EditSurface = lazy(() => import("@/features/editor/components/EditSurface"
 export type Pin = { versionId: string; number: number; readOnly: boolean }
 type Mode = "edit" | "view"
 
+// Tay nắm chỉ hiện khi rê chuột hoặc focus; màn cảm ứng không có hover nên luôn hiện.
+const quietHandle = "pointer-fine:[&>div]:opacity-0 hover:[&>div]:opacity-100 focus-visible:[&>div]:opacity-100"
+
 type Props = {
   doc: DocDetail
   pin: Pin
@@ -75,6 +78,7 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
   const [tab, setTab] = useState<PanelTab>("open")
   const [activeId, setActiveId] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [panelOpen, setPanelOpen] = useState<boolean | null>(null) // desktop; null: chờ tải thread xong mới biết
   const [tocOpen, setTocOpen] = useState(false)
   const [pendingFocus, setPendingFocus] = useState<{ id: string; n: number } | null>(null)
   const [missing, setMissing] = useState<{ reason: "gone" | "version"; versionNumber?: number } | null>(null)
@@ -94,6 +98,7 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
   const [dirty, setDirty] = useState(false)
   const [unavailable, setUnavailable] = useState<string | null>(null)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null)
   const flushRef = useRef<(() => boolean) | null>(null)
   const [viewS, setViewS] = useState<DocSurface | null>(null)
   const [editS, setEditS] = useState<DocSurface | null>(null)
@@ -123,6 +128,9 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
   const allThreads = threadsQ.data?.threads ?? null
   const threads = useMemo(() => (allThreads && pin.readOnly ? allThreads.filter((t) => t.versionNumber === pin.number) : allThreads), [allThreads, pin])
   const openCount = threads?.filter((t) => !t.resolvedAt).length ?? 0
+  // Chỉ quyết định một lần lúc mở: chưa có gì để đọc thì nhường chỗ cho tài liệu, sau đó cột không tự nhảy.
+  if (panelOpen === null && threads) setPanelOpen(openCount > 0 || !!draft)
+  const showThreads = useCallback(() => { if (isDesktop) setPanelOpen(true); else setSheetOpen(true) }, [isDesktop])
 
   const anchors = useMemo<AnchorItem[]>(() => {
     const list: AnchorItem[] = []
@@ -148,8 +156,8 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
     if (focusDoc && t.anchor) {
       setPendingFocus({ id, n: Date.now() })
       if (!isDesktop) setSheetOpen(false)
-    } else if (!isDesktop) setSheetOpen(true)
-  }, [allThreads, isDesktop, onThreadParam])
+    } else showThreads()
+  }, [allThreads, isDesktop, showThreads, onThreadParam])
 
   const startComment = useCallback((anchor: Anchor | null, versionId: string) => {
     if (!canComment) return
@@ -162,8 +170,8 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
     newApi.setDraft(cur ? { ...cur, anchor, versionId } : newDraft({ anchor, versionId }))
     setTab("open")
     surface?.clearSelection()
-    if (!isDesktop) setSheetOpen(true)
-  }, [canComment, newApi, isDesktop, surface, createThread.isPending])
+    showThreads()
+  }, [canComment, newApi, showThreads, surface, createThread.isPending])
 
   // Anchor của vùng đang chọn: ở trình sửa đã được đưa về chữ của version đã lưu, hoặc báo lỗi để người dùng biết vì sao.
   const commentOnSelection = useCallback(() => {
@@ -217,9 +225,9 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
     setActiveId(t.id)
     setReadId(t.id)
     setTab(t.resolvedAt ? "resolved" : "open")
-    if (!isDesktop) setSheetOpen(true)
+    showThreads()
     if (t.anchor) setPendingFocus({ id: t.id, n: Date.now() })
-  }, [threadParam, threadNonce, allThreads, threadsQ.isFetching, pin, isDesktop])
+  }, [threadParam, threadNonce, allThreads, threadsQ.isFetching, pin, showThreads])
 
   // Đánh dấu đã đọc: thread đang mở từ URL hoặc panel, và version đã xem. Không đặt trong message của iframe.
   const toRead = useMemo(() => idsToRead(notiQ.data?.items ?? [], doc.id, readId, pin.number), [notiQ.data, doc.id, readId, pin.number])
@@ -295,8 +303,8 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
 
   const versionSelect = (
     <Select value={String(pin.number)} onValueChange={(v) => changeVersion(Number(v) === doc.latestVersion ? null : Number(v))}>
-      <SelectTrigger className="w-auto min-w-0 gap-2 border-border bg-card font-medium data-[size=default]:h-11 lg:border-transparent lg:bg-transparent lg:hover:bg-accent lg:data-[size=default]:h-9" aria-label="Chọn version">
-        <SelectValue>Version {pin.number}{isDesktop && !hasNewVersion && <span className="font-normal text-muted-foreground">{pin.readOnly ? "bản cũ" : "mới nhất"}</span>}</SelectValue>
+      <SelectTrigger className="w-auto min-w-0 gap-2 border-border bg-card font-medium data-[size=default]:h-11 lg:border-transparent lg:px-2 lg:font-normal lg:text-muted-foreground lg:bg-transparent lg:hover:bg-accent lg:data-[size=default]:h-9" aria-label="Chọn version">
+        <SelectValue>Version {pin.number}{isDesktop && pin.readOnly && <span>bản cũ</span>}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {doc.versions.map((v) => (
@@ -305,9 +313,10 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
       </SelectContent>
     </Select>
   )
+  const downloadUrl = `/api/versions/${pin.versionId}/download`
   const download = (
     <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-11 lg:h-9">
-      <a href={`/api/versions/${pin.versionId}/download`} download aria-label="Tải về file gốc"><Download aria-hidden /> <span className="hidden xl:inline">Tải về</span></a>
+      <a href={downloadUrl} download aria-label="Tải về file gốc"><Download aria-hidden /> <span className="hidden xl:inline">Tải về</span></a>
     </Button>
   )
   const modeLabel = mode === "edit" && editMounted ? "Chỉnh sửa" : "Xem"
@@ -336,7 +345,16 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
     </Button>
   )
   const share = doc.canShare && <ShareButton doc={doc} />
-  const rowActions = atLeast(role, "editor") && <DocRowActions doc={doc} canDelete={false} onImagesChanged={() => void reload()} />
+  // Từ lg, editor tải về trong menu "…"; người không có menu đó và màn hẹp thì có nút riêng.
+  const inMenu = isDesktop && atLeast(role, "editor")
+  const rowActions = (items?: React.ReactNode) => atLeast(role, "editor") && (
+    <DocRowActions doc={doc} canDelete={false} onImagesChanged={() => void reload()}>
+      {items}
+      {inMenu && <DropdownMenuItem asChild><a href={downloadUrl} download><Download aria-hidden /> Tải về file gốc</a></DropdownMenuItem>}
+    </DocRowActions>
+  )
+  // Khi sửa, EditSurface vẽ menu này kèm các mục của trình sửa.
+  const docMenu = <div ref={setMenuSlot} className="shrink-0 empty:hidden">{!editing && rowActions()}</div>
 
   // Nút Comment nổi cạnh vùng chọn, giới hạn trong viewport.
   let floating: { top: number; left: number } | null = null
@@ -356,24 +374,29 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
       <title>{`${doc.title} | Marko`}</title>
       <SkipLink><a href={editing ? "#doc-editor" : "#doc-frame"}>{editing ? "Tới nội dung đang sửa" : "Tới nội dung tài liệu"}</a></SkipLink>
       <header className="shrink-0 bg-background">
-        <div className="flex min-h-14 items-center gap-2 px-2 sm:px-4">
+        <div className="flex min-h-14 items-center gap-2 px-2 sm:px-4 lg:min-h-12 lg:gap-1">
           {doc.project ? (
             <Button asChild variant="ghost" className="size-11 shrink-0 p-0 font-normal text-muted-foreground sm:size-9 lg:w-auto lg:max-w-44 lg:shrink lg:px-2 xl:max-w-64">
               <Link to={`/p/${doc.project.id}`} aria-label={`Về project ${doc.project.name}`}><ArrowLeft aria-hidden /><span className="hidden truncate lg:inline">{doc.project.name}</span></Link>
             </Button>
           ) : <Logo />}
-          <span aria-hidden className="hidden text-muted-foreground/50 lg:inline">/</span>
-          <div className="min-w-0 flex-1">
+          <span aria-hidden className="mx-1 hidden text-muted-foreground/50 lg:inline">/</span>
+          <div className="min-w-0 max-lg:flex-1">
             {doc.project && <p className="truncate text-xs text-muted-foreground lg:hidden">{doc.project.name}</p>}
             <h1 className="truncate text-sm font-semibold sm:text-base">{doc.title}</h1>
           </div>
-          <div className="hidden shrink-0 items-center gap-1 lg:flex">
-            {atLeast(role, "commenter") && versionSelect}{download}{modeMenu}
-          </div>
+          {isDesktop && <div className="flex shrink-0 grow items-center">{atLeast(role, "commenter") && versionSelect}</div>}
           {/* EditSurface vẽ trạng thái nháp và nút Lưu vào đây. */}
           <div ref={setSlot} className="flex min-w-0 shrink-0 items-center gap-2 empty:hidden" />
+          {isDesktop && modeMenu}
+          {isDesktop && canThread && (
+            <Button variant="ghost" className="h-9 shrink-0" aria-label={`Thread (${openCount})`} aria-expanded={!!panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
+              <MessageSquare aria-hidden /> {openCount}
+            </Button>
+          )}
           {share}
-          <div className="hidden sm:block">{rowActions}</div>
+          {isDesktop && !inMenu && download}
+          {isDesktop && docMenu}
           <Separator orientation="vertical" className="mx-1 hidden data-[orientation=vertical]:h-5 lg:block" />
           {me ? <><NotificationBell /><UserMenu compact /></> : login}
         </div>
@@ -400,7 +423,7 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
             </div>
             {/* Đứng sau Thread: màn hình hẹp thì các nút của người sửa xuống hàng, hàng chính giữ nguyên. */}
             {modeMenu}
-            <div className="empty:hidden sm:hidden">{rowActions}</div>
+            {docMenu}
             {editing && canComment && (
               <Button variant="outline" className="h-11 shrink-0" disabled={!selection} onClick={commentOnSelection}><MessageSquarePlus aria-hidden /> Comment</Button>
             )}
@@ -415,14 +438,14 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
             <aside className="flex h-full min-h-0 flex-col">
               <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
                 <div className="p-3">
-                  <h2 className="mb-2 px-2 text-sm font-medium text-muted-foreground">Mục lục</h2>
+                  <h2 className="mb-1 px-2 text-xs font-medium text-muted-foreground">Mục lục</h2>
                   <Toc headings={headings} activeId={surface?.activeHeading ?? null} onJump={(id) => surface?.scrollToHeading(id)} />
                 </div>
               </ScrollArea>
             </aside>
           </ResizablePanel>
         )}
-        {isDesktop && showToc && <ResizableHandle withHandle aria-label="Đổi độ rộng mục lục" />}
+        {isDesktop && showToc && <ResizableHandle withHandle className={quietHandle} aria-label="Đổi độ rộng mục lục" />}
 
         <ResizablePanel id="doc" minSize={320}>
           <section aria-label="Tài liệu" className="flex h-full min-h-0 min-w-0 flex-col">
@@ -469,7 +492,7 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
                 <div hidden={!editing} className="flex min-h-0 flex-1 flex-col">
                   <Suspense fallback={<div className="p-6"><LoadingState label="Đang mở trình sửa…" /></div>}>
                     <EditSurface doc={doc} me={me} latestNumber={latestNumber} version={doc.versions.find((v) => v.id === pin.versionId) ?? doc.versions[0]}
-                      active={editing} auto={auto} lostRole={lostRole} slot={slot} flushRef={flushRef} refetchDoc={onRefetch}
+                      active={editing} auto={auto} lostRole={lostRole} slot={slot} menuSlot={menuSlot} actions={rowActions} flushRef={flushRef} refetchDoc={onRefetch}
                       onDirty={handleDirty} onUnavailable={onUnavailable} onSaved={onSaved} onRestart={() => void onReload()} onToView={() => pick("view")}
                       anchors={anchors} activeId={activeForFrame} onThreadClick={onThreadClick} onThreadHidden={onThreadHidden} onShortcut={onShortcut} onSurface={setEditS} />
                   </Suspense>
@@ -484,8 +507,8 @@ export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, thread
           </section>
         </ResizablePanel>
 
-        {isDesktop && panel && <ResizableHandle withHandle aria-label="Đổi độ rộng khung thread" />}
-        {isDesktop && panel && (
+        {isDesktop && panel && panelOpen && <ResizableHandle withHandle className={quietHandle} aria-label="Đổi độ rộng khung thread" />}
+        {isDesktop && panel && panelOpen && (
           <ResizablePanel id="threads" defaultSize={352} minSize={300} maxSize={560} groupResizeBehavior="preserve-pixel-size">
             <aside aria-label="Thread" className="flex h-full min-h-0 flex-col">{panel}</aside>
           </ResizablePanel>

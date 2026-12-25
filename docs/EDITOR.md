@@ -89,7 +89,7 @@ Comment thường vẫn như cũ. Member không muốn viết sẵn câu thay th
 
 **Trang đọc có hai chế độ**, cùng một URL `/p/[projectId]/d/[docId]` (đường `/edit` cũ chuyển về đây, giữ query):
 
-- **Chỉnh sửa** (editor, desktop, version mới nhất): thanh trên có menu **Chế độ** ("Chỉnh sửa" / "Xem"), nút Lưu, "Thêm tuỳ chọn" (Xem trước bản chưa lưu, Sửa mã nguồn, Bỏ thay đổi chưa lưu), Chia sẻ. Người có quyền thấp hơn không thấy menu Chế độ.
+- **Chỉnh sửa** (editor, desktop, version mới nhất): thanh trên có menu **Chế độ** ("Chỉnh sửa" / "Xem"), nút Lưu, menu "…" của tài liệu (Xem trước bản chưa lưu, Sửa mã nguồn, Bỏ thay đổi chưa lưu), Chia sẻ. Người có quyền thấp hơn không thấy menu Chế độ.
 - **Xem**: iframe tài liệu như trước, kể cả script của file HTML.
 - Dưới 1024px, version cũ, file mà trình sửa không giữ nguyên được: mở ở Xem kèm lý do. HTML có `<script` vẫn mở ở Chỉnh sửa; dải thông báo script có nút "Chuyển sang Xem" để chạy script.
 - **Lưu tại chỗ:** Lưu xong thì trang không dựng lại. Con trỏ, undo và chữ đang gõ giữ nguyên; trang đọc chỉ đổi "version đang xem" sang version vừa lưu, và lần lưu sau dùng version đó làm `base`. Đổi chế độ không mất chữ chưa lưu: bản nháp vẫn nằm trên trang và thông báo "Bạn có thay đổi chưa lưu. Đây là bản đã lưu." kèm "Tiếp tục sửa".
@@ -108,7 +108,7 @@ Comment thường vẫn như cũ. Member không muốn viết sẵn câu thay th
 ```
 
 - Kiểu chữ và độ rộng cột giống trang đọc.
-- Menu `[...]` ("Thêm tuỳ chọn") có "Sửa mã nguồn". Dưới 1024px thì thread nằm trong bottom sheet như trang đọc.
+- Menu "…" của tài liệu có "Sửa mã nguồn". Dưới 1024px thì thread nằm trong bottom sheet như trang đọc.
 - **Rời trang khi có chữ chưa lưu:** nháp ghi được thì giữ và đi tiếp; không ghi được thì hỏi.
 - **Có nháp cũ:** mở lại thì dùng nháp, kèm nút "Bỏ nháp, lấy bản mới nhất".
 - Sửa H1 không đổi tiêu đề tài liệu, giống upload version mới hiện nay.

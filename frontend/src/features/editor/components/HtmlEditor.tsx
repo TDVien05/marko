@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query"
 import { Bold, Italic, Redo2, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 import { Spinner } from "@/components/ui/spinner"
-import { Separator } from "@/components/ui/separator"
 import { uploadErrorText } from "@/features/documents/upload"
 import { useViewerBridge } from "@/features/reader/useViewerBridge"
 import { randomId } from "@/lib/format"
@@ -11,7 +10,7 @@ import type { EditViewerMessage } from "@/viewer/protocol"
 import { createPreview } from "../api"
 import { applyEdits, normalizeSource } from "../lib/html"
 import { completeUrl } from "../lib/url"
-import { keys, LinkButton, ToolButton } from "./EditorToolbar"
+import { Divider, keys, LinkButton, ToolButton, toolbarClass, toolbarRowClass } from "./EditorToolbar"
 import { RenderFrame } from "./PreviewFrame"
 import { NOT_READY, type EditorLinks, type Surface } from "./VisualEditor"
 
@@ -19,12 +18,12 @@ type Bar = { state: { bold: boolean | null; italic: boolean | null; link: string
 
 type Frame = Omit<Surface, "getContent">
 type FrameProps = EditorLinks & {
-  previewId: string; regions: Set<string>; disabled: boolean; more: React.ReactNode; ref: Ref<Frame>
+  previewId: string; regions: Set<string>; disabled: boolean; ref: Ref<Frame>
   onEdit: (id: string, html: string) => void; onSaveKey: () => void; onGone: () => void; onReload: () => void
 }
 
 /** Một lần tải iframe sửa. Đổi trang (key mới) là dựng lại cả cầu nối, nên trạng thái nút không dính từ trang cũ. */
-function EditFrame({ previewId, regions, disabled, more, ref, anchors, activeId, onThreadClick, onThreadHidden, onShortcut, onLive, onEdit, onSaveKey, onGone, onReload }: FrameProps) {
+function EditFrame({ previewId, regions, disabled, ref, anchors, activeId, onThreadClick, onThreadHidden, onShortcut, onLive, onEdit, onSaveKey, onGone, onReload }: FrameProps) {
   const [bar, setBar] = useState<Bar>({ state: null, undo: false, redo: false })
   const [linkOpen, setLinkOpen] = useState(false)
 
@@ -57,17 +56,16 @@ function EditFrame({ previewId, regions, disabled, more, ref, anchors, activeId,
   const off = disabled || !bar.state
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div role="group" aria-label="Định dạng" className="flex shrink-0 items-center gap-0.5 border-b bg-background px-2 py-1">
-        <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto p-1 [scrollbar-width:none] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
+      <div role="group" aria-label="Định dạng" className={toolbarClass}>
+        <div className={toolbarRowClass}>
+          <ToolButton label="Hoàn tác" hint={keys("Z")} icon={<Undo2 aria-hidden />} active={false} off={disabled || !bar.undo} onClick={() => run("undo")} />
+          <ToolButton label="Làm lại" hint={keys("Shift+Z")} icon={<Redo2 aria-hidden />} active={false} off={disabled || !bar.redo} onClick={() => run("redo")} />
+          <Divider />
           <ToolButton label="Đậm" hint={keys("B")} icon={<Bold aria-hidden />} active={!!bar.state?.bold} off={off || bar.state?.bold === null} onClick={() => run("bold")} />
           <ToolButton label="Nghiêng" hint={keys("I")} icon={<Italic aria-hidden />} active={!!bar.state?.italic} off={off || bar.state?.italic === null} onClick={() => run("italic")} />
           <LinkButton active={bar.state?.link != null} disabled={off} open={linkOpen} onOpenChange={setLinkOpen} getHref={() => bar.state?.link ?? ""}
             onSet={(href) => link(completeUrl(href))} onUnset={() => link("")} refocus={focus} />
-          <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
-          <ToolButton label="Hoàn tác" hint={keys("Z")} icon={<Undo2 aria-hidden />} active={false} off={disabled || !bar.undo} onClick={() => run("undo")} />
-          <ToolButton label="Làm lại" hint={keys("Shift+Z")} icon={<Redo2 aria-hidden />} active={false} off={disabled || !bar.redo} onClick={() => run("redo")} />
         </div>
-        {more}
       </div>
       {/* inert: đang lưu thì iframe không nhận chuột và bàn phím, khỏi cần message. */}
       <div className="flex min-h-0 flex-1 flex-col" inert={disabled}>
@@ -77,9 +75,9 @@ function EditFrame({ previewId, regions, disabled, more, ref, anchors, activeId,
   )
 }
 
-export function HtmlEditor({ docId, text, fileOf, disabled, onChange, onSaveKey, onFail, ref, more, ...links }: {
+export function HtmlEditor({ docId, text, fileOf, disabled, onChange, onSaveKey, onFail, ref, ...links }: {
   docId: string; text: string; fileOf: (text: string) => File; disabled: boolean; onChange: () => void; onSaveKey: () => void
-  onFail: (text: string, reason: string) => void; ref: Ref<Surface>; more: React.ReactNode
+  onFail: (text: string, reason: string) => void; ref: Ref<Surface>
 } & EditorLinks) {
   // Khoá trang nằm trong state để StrictMode không tạo hai bản sửa trên server.
   const [page, setPage] = useState(() => ({ key: randomId(), text }))
@@ -126,7 +124,7 @@ export function HtmlEditor({ docId, text, fileOf, disabled, onChange, onSaveKey,
     return <div className="flex h-full items-center justify-center"><Spinner aria-hidden /><span className="sr-only">Đang mở trình sửa…</span></div>
   }
   return (
-    <EditFrame key={page.key} ref={frame} previewId={q.data.id} regions={regions} disabled={disabled} more={more} {...links}
+    <EditFrame key={page.key} ref={frame} previewId={q.data.id} regions={regions} disabled={disabled} {...links}
       onEdit={(id, html) => {
         if (edits.current.key !== page.key) edits.current = { key: page.key, map: new Map() }
         edits.current.map.set(id, html)

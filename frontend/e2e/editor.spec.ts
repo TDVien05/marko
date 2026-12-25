@@ -41,7 +41,7 @@ async function openEditor(page: Page, id: string) {
 }
 // Trên điện thoại trang đọc mở ở Xem, nên phải đổi chế độ bằng menu.
 async function openPreview(page: Page) {
-  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("button", { name: /^Hành động cho (?!comment)/ }).click()
   await page.getByRole("menuitem", { name: "Xem trước bản chưa lưu" }).click()
 }
 // Rời trang bằng link trên thanh đầu (đi qua chặn điều hướng của trình sửa, không tải lại trang).
@@ -261,12 +261,12 @@ test("sửa mã nguồn rồi quay lại trực quan, chỗ khác giữ nguyên"
   const id = await newDoc()
   await openEditor(page, id)
   await typeAtEnd(page, "Câu cuối cùng.", " Một")
-  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("button", { name: /^Hành động cho (?!comment)/ }).click()
   await page.getByRole("menuitem", { name: "Sửa mã nguồn" }).click()
   const source = page.getByRole("textbox", { name: "Mã nguồn Markdown" })
   await expect(source).toHaveValue(SOURCE.replace("Câu cuối cùng.", "Câu cuối cùng. Một"))
   await source.fill((await source.inputValue()).replace("cùng. Một", "cùng. Hai"))
-  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("button", { name: /^Hành động cho (?!comment)/ }).click()
   await page.getByRole("menuitem", { name: "Soạn thảo trực quan" }).click()
   await expect(surface(page)).toContainText("Câu cuối cùng. Hai")
   await saveButton(page).click()
@@ -330,3 +330,19 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
     await ctx.close()
   })
 }
+
+test("mục lục đánh dấu mục đang đọc khi sửa; cột thread ẩn khi trống, mở khi cần", async ({ page }) => {
+  const id = await newDoc()
+  await saveOther(id, "# Tên\n\n## Một\n\n" + "Chữ dài.\n\n".repeat(60) + "## Hai\n\n" + "Chữ nữa.\n\n".repeat(60))
+  await openEditor(page, id)
+  const toc = page.getByRole("navigation", { name: "Mục lục" })
+  await expect(toc.getByRole("button")).toHaveText(["Một", "Hai"]) // H1 duy nhất là tên tài liệu nên không lặp lại
+  await toc.getByRole("button", { name: "Hai" }).click()
+  await expect(toc.getByRole("button", { name: "Hai" })).toHaveAttribute("aria-current", "location")
+
+  const toggle = page.getByRole("button", { name: "Thread (0)" })
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await toggle.click()
+  await page.getByRole("button", { name: "Comment cho cả tài liệu" }).click()
+  await expect(page.getByRole("combobox", { name: "Nội dung comment" })).toBeFocused()
+})

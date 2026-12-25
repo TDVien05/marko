@@ -1,4 +1,5 @@
 import { MessageSquare, MessageSquarePlus } from "lucide-react"
+import { Hint } from "@/components/Hint"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty"
@@ -60,11 +61,16 @@ export function ThreadPanel(p: Props) {
   )
   return (
     <Tabs value={p.tab} onValueChange={(v) => p.onTab(v as PanelTab)} className="flex h-full min-h-0 flex-col gap-0">
-      <div className="p-2">
-        <TabsList className="group-data-[orientation=horizontal]/tabs:h-13 w-full lg:group-data-[orientation=horizontal]/tabs:h-9">
+      <div className="flex items-center gap-1 p-2 lg:p-1">
+        <TabsList className="min-w-0 flex-1 group-data-[orientation=horizontal]/tabs:h-13 lg:group-data-[orientation=horizontal]/tabs:h-8">
           <TabsTrigger value="open">Đang mở ({open.length})</TabsTrigger>
           <TabsTrigger value="resolved">Đã resolve ({resolved.length})</TabsTrigger>
         </TabsList>
+        {!p.readOnly && !p.newDraft && (
+          <Hint text="Comment cho cả tài liệu">
+            <Button variant="ghost" size="icon" className="size-11 shrink-0 lg:size-8" aria-label="Comment cho cả tài liệu" onClick={p.onStartWholeDoc}><MessageSquarePlus aria-hidden /></Button>
+          </Hint>
+        )}
       </div>
       <Separator />
       {/* data-vaul-no-drag: cuộn và bôi đen chữ trong danh sách không kéo drawer. Viewport của Radix mặc định display:table nên ép lại thành block để chữ dài xuống dòng. */}
@@ -76,7 +82,7 @@ export function ThreadPanel(p: Props) {
         ) : (
           <>
             <TabsContent value="open" className="flex flex-col gap-3">
-              {!p.readOnly && (p.newDraft ? (
+              {!p.readOnly && p.newDraft && (
                 <Card role="region" aria-label="Comment mới" className="gap-3 border-primary py-3 shadow-none ring-1 ring-primary">
                   <CardHeader className="px-3">
                     <CardTitle role="heading" aria-level={3} className="text-sm font-medium">{p.newDraft.anchor ? "Comment cho đoạn đã chọn" : "Comment cho cả tài liệu"}</CardTitle>
@@ -92,9 +98,7 @@ export function ThreadPanel(p: Props) {
                       onChange={p.onNewChange} onSubmit={p.onNewSubmit} onCancel={p.onNewCancel} submitting={p.newSubmitting} error={p.newError} submitLabel="Gửi comment" />
                   </CardContent>
                 </Card>
-              ) : (
-                <Button variant="outline" className="h-11 w-full lg:h-10" onClick={p.onStartWholeDoc}><MessageSquarePlus aria-hidden /> Comment cho cả tài liệu</Button>
-              ))}
+              )}
               {open.length === 0 && !p.newDraft && empty(p.readOnly ? "Version này chưa có thread đang mở." : "Chưa có thread nào đang mở. Bôi đen một đoạn văn để comment.")}
               {ordered.whole.length > 0 && <ul className="flex flex-col gap-3">{ordered.whole.map((t) => card(t))}</ul>}
               {ordered.placed.length > 0 && <ul className="flex flex-col gap-3">{ordered.placed.map((t) => card(t))}</ul>}
