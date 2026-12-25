@@ -46,7 +46,7 @@ test.describe.serial("tài khoản của D", () => {
     // Lời mời hiện trên trang project, kể cả khi chưa có project nào.
     await dPage.goto("/")
     const invites = dPage.locator("section", { has: dPage.getByRole("heading", { name: "Lời mời vào project" }) })
-    await expect(invites.getByText(projectName)).toBeVisible({ timeout: 15_000 })
+    await expect(invites.getByText(projectName, { exact: true })).toBeVisible({ timeout: 15_000 })
     await invites.getByRole("button", { name: "Tham gia" }).click()
     await dPage.waitForURL(new RegExp(`/p/${projectId}`))
 

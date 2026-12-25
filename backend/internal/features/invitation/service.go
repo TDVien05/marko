@@ -42,7 +42,7 @@ func NewService(pool *pgxpool.Pool, members *member.Service, cfg config.Config, 
 }
 
 func goneErr() error {
-	return httpx.Gone("INVITE_GONE", "Lời mời đã hết hạn, đã được dùng hoặc đã bị thu hồi. Hãy liên hệ admin của project.")
+	return httpx.Gone("INVITE_GONE", "Lời mời đã hết hạn, đã được trả lời hoặc đã bị thu hồi. Hãy liên hệ admin của project.")
 }
 
 func (s *Service) send(ctx context.Context, to, projectName, inviter, rawToken string, role member.Role) error {
@@ -209,14 +209,16 @@ func (s *Service) Preview(ctx context.Context, rawToken string, p *httpx.Princip
 	if rec == nil {
 		return nil, goneErr()
 	}
-	if p != nil {
-		if ok, err := s.members.IsMember(ctx, s.pool, rec.ProjectID, p.ID); err != nil {
-			return nil, err
-		} else if ok {
-			return map[string]any{"status": "already_member", "projectId": rec.ProjectID}, nil
+	// Chỉ đưa thẳng vào project khi lời mời đã đóng. Lời mời còn chờ mà mở bằng tài khoản thành viên khác
+	// (thường là chính admin vừa mời) phải báo sai tài khoản, nếu không người mở tưởng đã nhận xong.
+	if rec.closed() {
+		if p != nil {
+			if ok, err := s.members.IsMember(ctx, s.pool, rec.ProjectID, p.ID); err != nil {
+				return nil, err
+			} else if ok {
+				return map[string]any{"status": "already_member", "projectId": rec.ProjectID}, nil
+			}
 		}
-	}
-	if rec.AcceptedAt != nil || rec.Expired {
 		return nil, goneErr()
 	}
 	switch {
@@ -235,18 +237,35 @@ func (s *Service) ListMine(ctx context.Context, p httpx.Principal) ([]MyInvitati
 
 // Accept khoá dòng lời mời, kiểm tra hạn và email rồi tạo membership trong một transaction.
 func (s *Service) Accept(ctx context.Context, p httpx.Principal, rawToken string) (uuid.UUID, error) {
-	return s.accept(ctx, p, func(tx pgx.Tx) (*record, error) { return s.repo.ByHash(ctx, tx, token.Hash(rawToken), true) })
+	return s.accept(ctx, p, s.byToken(ctx, rawToken))
 }
 
 // AcceptByID nhận lời mời theo id từ danh sách trong app. Lời mời không có hoặc gửi cho email khác: 404.
 func (s *Service) AcceptByID(ctx context.Context, p httpx.Principal, id uuid.UUID) (uuid.UUID, error) {
-	return s.accept(ctx, p, func(tx pgx.Tx) (*record, error) {
-		rec, err := s.repo.ByIDForEmail(ctx, tx, id, p.Email)
+	return s.accept(ctx, p, s.byID(ctx, id, p.Email))
+}
+
+// Decline từ chối lời mời bằng token; DeclineByID bằng id từ danh sách trong app. Từ chối lần nữa vẫn thành công.
+func (s *Service) Decline(ctx context.Context, p httpx.Principal, rawToken string) error {
+	return s.decline(ctx, p, s.byToken(ctx, rawToken))
+}
+
+func (s *Service) DeclineByID(ctx context.Context, p httpx.Principal, id uuid.UUID) error {
+	return s.decline(ctx, p, s.byID(ctx, id, p.Email))
+}
+
+func (s *Service) byToken(ctx context.Context, rawToken string) finder {
+	return func(tx pgx.Tx) (*record, error) { return s.repo.ByHash(ctx, tx, token.Hash(rawToken), true) }
+}
+
+func (s *Service) byID(ctx context.Context, id uuid.UUID, email string) finder {
+	return func(tx pgx.Tx) (*record, error) {
+		rec, err := s.repo.ByIDForEmail(ctx, tx, id, email)
 		if rec == nil && err == nil {
 			err = httpx.NotFound()
 		}
 		return rec, err
-	})
+	}
 }
 
 // DeleteByEmail xoá mọi lời mời gửi tới email trong transaction của người gọi (xoá tài khoản).
@@ -254,8 +273,11 @@ func (s *Service) DeleteByEmail(ctx context.Context, q db.DBTX, email string) er
 	return s.repo.DeleteByEmail(ctx, q, email)
 }
 
-// accept là phần thân dùng chung: find tìm và khoá lời mời trong tx.
-func (s *Service) accept(ctx context.Context, p httpx.Principal, find func(tx pgx.Tx) (*record, error)) (uuid.UUID, error) {
+// finder tìm và khoá lời mời trong tx.
+type finder func(tx pgx.Tx) (*record, error)
+
+// accept là phần thân dùng chung của Accept và AcceptByID.
+func (s *Service) accept(ctx context.Context, p httpx.Principal, find finder) (uuid.UUID, error) {
 	var pid uuid.UUID
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		rec, err := find(tx)
@@ -266,7 +288,7 @@ func (s *Service) accept(ctx context.Context, p httpx.Principal, find func(tx pg
 			return goneErr()
 		}
 		pid = rec.ProjectID
-		if rec.AcceptedAt != nil || rec.Expired {
+		if rec.closed() {
 			// Đã là thành viên thì coi như xong; không thì lời mời vô dụng.
 			if ok, err := s.members.IsMember(ctx, tx, pid, p.ID); err != nil {
 				return err
@@ -276,7 +298,7 @@ func (s *Service) accept(ctx context.Context, p httpx.Principal, find func(tx pg
 			return goneErr()
 		}
 		if p.Email != rec.Email {
-			return httpx.New(403, "EMAIL_MISMATCH", "Lời mời này gửi tới "+maskEmail(rec.Email)+". Hãy đăng nhập bằng đúng email đó.")
+			return mismatchErr(rec.Email)
 		}
 		if err := s.members.Add(ctx, tx, pid, p.ID, rec.Role); err != nil {
 			return err
@@ -284,4 +306,27 @@ func (s *Service) accept(ctx context.Context, p httpx.Principal, find func(tx pg
 		return s.repo.MarkAccepted(ctx, tx, rec.ID)
 	})
 	return pid, err
+}
+
+func mismatchErr(email string) error {
+	return httpx.New(403, "EMAIL_MISMATCH", "Lời mời này gửi tới "+maskEmail(email)+". Hãy đăng nhập bằng đúng email đó.")
+}
+
+func (s *Service) decline(ctx context.Context, p httpx.Principal, find finder) error {
+	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		rec, err := find(tx)
+		switch {
+		case err != nil:
+			return err
+		case rec == nil:
+			return goneErr()
+		case p.Email != rec.Email:
+			return mismatchErr(rec.Email)
+		case rec.Declined:
+			return nil
+		case rec.closed():
+			return goneErr()
+		}
+		return s.repo.MarkDeclined(ctx, tx, rec.ID)
+	})
 }

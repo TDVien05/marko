@@ -12,7 +12,7 @@ export type Project = {
 export type Member = Person & { email: string; role: Role; joinedAt: string }
 export type Invitation = {
   id: string; email: string; role: Role; invitedBy: Person | null
-  expiresAt: string; expired: boolean; sendFailed: boolean; createdAt: string
+  expiresAt: string; expired: boolean; sendFailed: boolean; declined: boolean; createdAt: string
 }
 export type Doc = {
   id: string; projectId: string; title: string; format: "markdown" | "html"

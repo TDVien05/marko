@@ -260,6 +260,8 @@ func TestLoggedInOnlyEndpoints(t *testing.T) {
 		{http.MethodPatch, "/api/auth/me", map[string]string{"name": "Tên mới"}, 200},
 		{http.MethodGet, "/api/auth/me/deletion", nil, 200},
 		{http.MethodGet, "/api/invitations", nil, 200},
+		{http.MethodPost, "/api/invitations/decline", map[string]string{"token": "khong-ton-tai"}, 410},
+		{http.MethodPost, "/api/invitations/" + uuid.NewString() + "/decline", nil, 404},
 		{http.MethodGet, "/api/notifications", nil, 200},
 		{http.MethodPost, "/api/notifications/read", map[string][]string{"ids": {}}, 400},
 	}

@@ -92,17 +92,17 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | INV-2 | P0 | Kết quả báo riêng từng email: đã gửi, sai định dạng, đã là thành viên, hoặc gửi lỗi |
 | INV-3 | P0 | Lời mời hết hạn sau 7 ngày và chỉ dùng được một lần |
 | INV-4 | P0 | Chỉ tài khoản có email **trùng** email được mời mới nhận được lời mời |
-| INV-5 | P0 | Mở link chỉ hiện trang xác nhận. Người dùng phải bấm "Tham gia" thì mới vào project, vì bộ quét email có thể tự mở link |
-| INV-6 | P0 | Admin xem lời mời đang chờ, gửi lại (link cũ mất hiệu lực, tính lại hạn) hoặc thu hồi |
+| INV-5 | P0 | Mở link chỉ hiện trang xác nhận. Người dùng chọn "Tham gia" hoặc "Từ chối"; phải bấm "Tham gia" thì mới vào project, vì bộ quét email có thể tự mở link |
+| INV-6 | P0 | Admin xem lời mời đang chờ, đã từ chối hoặc hết hạn, gửi lại (link cũ mất hiệu lực, tính lại hạn) hoặc thu hồi |
 | INV-7 | P0 | Mời lại email đang có lời mời chờ thì xử lý như gửi lại, không tạo bản ghi trùng |
-| INV-8 | P1 | Người được mời thấy lời mời đang chờ (còn hạn) ngay trong app, ở trang danh sách project, và tham gia được mà không cần mở link trong email. Đã làm |
+| INV-8 | P1 | Người được mời thấy lời mời đang chờ (còn hạn) ngay trong app, ở trang danh sách project, và tham gia hoặc từ chối được mà không cần mở link trong email. Đã làm |
 
 **Luồng nhận lời mời**
 
 1. Người nhận bấm link trong email.
 2. Chưa đăng nhập: chuyển sang đăng nhập với email điền sẵn, xong quay lại trang lời mời.
-3. Đăng nhập đúng email: hiện tên project, người mời và nút "Tham gia".
-4. Đăng nhập sai email: báo "Lời mời này gửi tới a***@example.com" kèm nút đổi tài khoản.
+3. Đăng nhập đúng email: hiện tên project, người mời, nút "Tham gia" và nút "Từ chối". Từ chối thì admin thấy "Đã từ chối" và có thể gửi lại.
+4. Đăng nhập sai email: báo "Lời mời này gửi tới a***@example.com" kèm nút đổi tài khoản, kể cả khi tài khoản đang dùng đã là thành viên của project.
 5. Token hết hạn, bị thu hồi hoặc đã dùng: báo rõ và gợi ý liên hệ admin. Nếu người dùng đã là thành viên thì chuyển thẳng vào project.
 
 ### 4.4 Tài liệu
@@ -342,6 +342,7 @@ create table invitations (
   invited_by   uuid references users on delete set null,
   expires_at   timestamptz not null,
   accepted_at  timestamptz,
+  declined_at  timestamptz,          -- người nhận từ chối; gửi lại hoặc mời lại thì về null
   send_failed  boolean not null default false,
   created_at   timestamptz not null default now()
 );
@@ -466,6 +467,7 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 | `POST /api/invitations/:id/resend` | Admin | Gửi lại |
 | `DELETE /api/invitations/:id` | Admin | Thu hồi |
 | `POST /api/invitations/accept` | Đúng email | Nhận lời mời, token nằm trong body |
+| `POST /api/invitations/decline`, `POST /api/invitations/:id/decline` | Đúng email | Từ chối lời mời |
 | `GET /api/invitations` | Đăng nhập | Lời mời đang chờ gửi tới email của tôi |
 | `POST /api/invitations/:id/accept` | Đúng email | Nhận lời mời trong app |
 | `PATCH /api/auth/me` | Đăng nhập | Đổi tên hiển thị |

@@ -4,12 +4,14 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/api"
 import { formatRelative } from "@/lib/format"
-import { useAcceptMyInvitation, useMyInvitations } from "../api"
+import { useAcceptMyInvitation, useDeclineMyInvitation, useMyInvitations } from "../api"
 
 /** Lời mời gửi tới email của người dùng. Lỗi tải thì ẩn, không chặn danh sách project. */
 export function MyInvitations() {
   const q = useMyInvitations()
   const accept = useAcceptMyInvitation()
+  const decline = useDeclineMyInvitation()
+  const busy = accept.isPending || decline.isPending
   const navigate = useNavigate()
   if (!q.data || q.data.length === 0) return null
   return (
@@ -24,12 +26,20 @@ export function MyInvitations() {
                 {inv.inviterName ?? "Một thành viên"} mời bạn làm {inv.role === "admin" ? "Admin" : "Member"} · hết hạn {formatRelative(inv.expiresAt)}
               </p>
             </div>
-            <Button className="h-11 sm:h-9" disabled={accept.isPending} onClick={() => accept.mutate(inv.id, {
-              onSuccess: (r) => navigate(`/p/${r.projectId}`),
-              onError: (e) => toast.error(errorMessage(e, "Không nhận được lời mời.")),
-            })}>
-              {accept.isPending && accept.variables === inv.id && <Spinner />} Tham gia
-            </Button>
+            <div className="flex gap-2">
+              <Button variant="outline" className="h-11 sm:h-9" disabled={busy} onClick={() => decline.mutate(inv.id, {
+                onSuccess: () => toast.success(`Đã từ chối lời mời vào “${inv.projectName}”`),
+                onError: (e) => toast.error(errorMessage(e, "Không từ chối được lời mời.")),
+              })}>
+                {decline.isPending && decline.variables === inv.id && <Spinner />} Từ chối<span className="sr-only"> lời mời vào {inv.projectName}</span>
+              </Button>
+              <Button className="h-11 sm:h-9" disabled={busy} onClick={() => accept.mutate(inv.id, {
+                onSuccess: (r) => navigate(`/p/${r.projectId}`),
+                onError: (e) => toast.error(errorMessage(e, "Không nhận được lời mời.")),
+              })}>
+                {accept.isPending && accept.variables === inv.id && <Spinner />} Tham gia
+              </Button>
+            </div>
           </li>
         ))}
       </ul>

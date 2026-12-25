@@ -86,7 +86,7 @@ type Notification = {
 type NotificationList = { unread: number; items: Notification[] }  // tối đa 50, mới nhất trước
 type Invitation = {
   id: string; email: string; role: Role; invitedBy: Person | null
-  expiresAt: string; expired: boolean; sendFailed: boolean; createdAt: string
+  expiresAt: string; expired: boolean; sendFailed: boolean; declined: boolean; createdAt: string
 }
 type Doc = {
   id: string; projectId: string; title: string; format: "markdown" | "html"
@@ -160,13 +160,15 @@ create table sessions (token_hash text primary key, user_id uuid not null refere
 
 | Endpoint | Body | Kết quả |
 |---|---|---|
-| `GET /api/projects/{id}/invitations` | | `Invitation[]`, chưa được nhận, gồm cả hết hạn |
+| `GET /api/projects/{id}/invitations` | | `Invitation[]`, chưa được nhận, gồm cả hết hạn và đã từ chối (`declined`) |
 | `POST /api/projects/{id}/invitations` | `{emails: string[], role}` | `{results: {email, status}[]}`, status: `sent`, `invalid`, `already_member`, `send_failed`. Tổng thời gian gửi email là 40 giây; hết hạn thì các email còn lại là `send_failed`, vẫn 200 |
-| `POST /api/invitations/{id}/resend` | | `Invitation`; gửi lỗi vẫn 200 với `sendFailed: true` |
+| `POST /api/invitations/{id}/resend` | | `Invitation`; gửi lỗi vẫn 200 với `sendFailed: true`. Gửi lại hoặc mời lại thì xoá trạng thái từ chối |
 | `DELETE /api/invitations/{id}` | | 204 |
 | `POST /api/invitations/preview` | `{token}` | xem dưới, **không cần đăng nhập** |
 | `POST /api/invitations/accept` | `{token}` | `{projectId}` |
-| `GET /api/invitations` | | `MyInvitation[]`: còn hạn, chưa nhận, gửi tới đúng email của người đang đăng nhập |
+| `POST /api/invitations/decline` | `{token}` | 204, từ chối lần nữa vẫn 204. Sai email: 403 `EMAIL_MISMATCH`. Hết hạn, đã nhận hoặc bị thu hồi: 410 |
+| `POST /api/invitations/{id}/decline` | | Như trên; không có hoặc gửi tới email khác: 404 |
+| `GET /api/invitations` | | `MyInvitation[]`: còn hạn, chưa nhận, chưa từ chối, gửi tới đúng email của người đang đăng nhập |
 | `POST /api/invitations/{id}/accept` | | 200 `{projectId}`. Không có hoặc gửi tới email khác: 404. Hết hạn: 410 `INVITE_GONE`. Đã nhận mà vẫn là thành viên: 200 |
 
 `preview` trả một trong các dạng sau, token không dùng được thì 410:
@@ -175,8 +177,10 @@ create table sessions (token_hash text primary key, user_id uuid not null refere
 | { status: "login_required"; email: string }
 | { status: "wrong_email"; maskedEmail: string }
 | { status: "ready"; projectName: string; inviterName: string | null; role: Role }
-| { status: "already_member"; projectId: string }   // cả khi token đã dùng hoặc hết hạn
+| { status: "already_member"; projectId: string }   // chỉ khi lời mời đã nhận, đã từ chối hoặc hết hạn
 ```
+
+Lời mời còn chờ mà mở bằng tài khoản khác luôn là `wrong_email`, kể cả khi tài khoản đó đã là thành viên (thường là chính admin vừa mời).
 
 Nhận bằng token và nhận bằng `id` dùng chung một hàm: khoá dòng lời mời (`for update`), kiểm tra hạn và email rồi thêm membership.
 

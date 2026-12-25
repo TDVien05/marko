@@ -275,8 +275,8 @@ func TestPreviewStates(t *testing.T) {
 	if p.Status != "ready" || p.ProjectName != f.name || p.Role != "member" || p.InviterName == nil || *p.InviterName != "Quản trị" {
 		t.Errorf("đúng email: %+v", p)
 	}
-	if p := decode[previewBody](t, e.must(e.preview(f.inviteToken, f.member), 200)); p.Status != "already_member" || p.ProjectID != f.pid {
-		t.Errorf("đã là thành viên: %+v", p)
+	if p := decode[previewBody](t, e.must(e.preview(f.inviteToken, f.member), 200)); p.Status != "wrong_email" {
+		t.Errorf("thành viên khác mở lời mời còn chờ (B44): %+v, muốn wrong_email", p)
 	}
 	if r := e.preview("khong-ton-tai", nil); r.status != 410 || r.code() != "INVITE_GONE" {
 		t.Errorf("token lạ: HTTP %d %s, muốn 410", r.status, r.body)

@@ -5,7 +5,7 @@ import { projectKey, projectsKey } from "@/features/projects/api"
 
 export const membersKey = (pid: string) => ["members", pid] as const
 
-export const useMembers = (pid: string) => useQuery({ queryKey: membersKey(pid), queryFn: () => get<Member[]>(`/api/projects/${pid}/members`) })
+export const useMembers = (pid: string) => useQuery({ queryKey: membersKey(pid), queryFn: () => get<Member[]>(`/api/projects/${pid}/members`), refetchInterval: 15_000 })
 
 export function useChangeRole(pid: string) {
   const qc = useQueryClient()

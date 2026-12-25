@@ -115,6 +115,12 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Vì sao cần:** người dùng phải gõ lại mà không biết vì sao mất.
 - **Nghiệm thu:** gõ thêm trong lúc gửi không mất chữ (ô soạn khoá lại, hoặc giữ phần mới). Đang sửa cài đặt mà project có hoạt động mới thì chữ đang gõ còn nguyên.
 
+### B44. Mở link mời bằng tài khoản đã là thành viên thì vào thẳng project, lời mời vẫn "Đang chờ"
+- **Trạng thái:** xong, vòng 5.
+- **Hiện tại:** người dùng báo. Trình duyệt đang đăng nhập bằng tài khoản khác đã ở trong project (thường là admin vừa mời) thì link "Xem lời mời" bỏ qua bước xác nhận và không ghi nhận gì. Người nhận cũng không từ chối được (gộp B41).
+- **Vì sao cần:** người mở link tưởng đã tham gia, còn admin thấy lời mời chờ mãi.
+- **Nghiệm thu:** link luôn hiện bước chọn hoặc báo sai tài khoản khi lời mời còn chờ. Người nhận chọn được "Tham gia" hoặc "Từ chối", ở link email và ở trang chủ. Admin thấy "Đã từ chối"; người tham gia rời danh sách lời mời và hiện ở danh sách thành viên trong khoảng 15 giây, không cần tải lại trang.
+
 ## P2 (chỉ ghi lại)
 
 | ID | Mục | Lý do để sau |
@@ -135,6 +141,5 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 | B33 | Header `List-Unsubscribe` trong email thông báo | Đã tắt được trong cài đặt project |
 | B39 | Chọn "Version N (mới nhất)" trong ô chọn không có tác dụng khi version đó vừa lên | Nút "Tải lại" ngay bên cạnh dùng được |
 | B40 | API lỗi vài giây lúc quay lại tab thì trang đọc hiện trang lỗi | Bấm "Thử lại" là được, bản nháp còn |
-| B41 | Từ chối lời mời trong app | Bỏ qua thì lời mời tự hết hạn sau 7 ngày |
 | B42 | Hạn mức tổng dung lượng ảnh theo người dùng | Đã có giới hạn theo giờ và theo tài liệu |
 | B43 | Thành viên cố ý tạo comment làm việc tìm vị trí chậm khoảng 0,8 giây mỗi comment | Chỉ thành viên được mời làm được, admin xoá được |
