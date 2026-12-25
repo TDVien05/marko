@@ -24,7 +24,6 @@ export function EditorPage() {
   if (!docQ.data) return wrap(<QueryError error={docQ.error} onRetry={() => docQ.refetch()} notFound={{ title: "Không tìm thấy tài liệu", description: "Tài liệu không tồn tại hoặc bạn không có quyền xem." }} />)
   if (!projQ.data) return wrap(<QueryError error={projQ.error} onRetry={() => projQ.refetch()} />)
   if (projQ.data.role !== "admin") return wrap(<NotFoundState title="Bạn không sửa được tài liệu này" description="Chỉ admin của project sửa trực tiếp. Bạn có thể góp ý bằng comment." {...back} />)
-  if (docQ.data.format !== "markdown") return wrap(<NotFoundState title="Chưa sửa được file HTML trên web" description="Hãy sửa file rồi upload thành version mới." {...back} />)
 
   return (
     <Session key={`${docId}:${round}`} doc={docQ.data} me={me}

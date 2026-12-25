@@ -142,6 +142,9 @@ func (r *Renderer) renderTree(src string, embed Embed, visit func(*html.Node)) (
 		{Key: "data-marko-ui"}, {Key: "data-app-origin", Val: r.origin},
 	}}
 	script.AppendChild(&html.Node{Type: html.TextNode, Data: r.viewer})
+	if visit != nil { // file giả được data-marko-e nhưng không giả được thuộc tính này trên script của Marko
+		script.Attr = append(script.Attr, html.Attribute{Key: "data-marko-edit"})
+	}
 	head.InsertBefore(script, head.FirstChild)
 	if !ownStyle {
 		style := &html.Node{Type: html.ElementNode, DataAtom: atom.Style, Data: "style", Attr: []html.Attribute{{Key: "data-marko-ui"}}}

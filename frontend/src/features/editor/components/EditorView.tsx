@@ -20,6 +20,8 @@ import type { Anchor, DocDetail, User, Version, Warning } from "@/lib/types"
 import { createPreview } from "../api"
 import { isLossless, openMarkdown } from "../lib/blocks"
 import { clearEditDraft, saveEditDraft } from "../lib/draft"
+import { normalizeSource } from "../lib/html"
+import { HtmlEditor } from "./HtmlEditor"
 import { PreviewFrame } from "./PreviewFrame"
 import { VisualEditor, type Surface } from "./VisualEditor"
 
@@ -36,12 +38,16 @@ type Props = {
   onRestart: () => void
 }
 
-type Mode = { kind: "visual"; opened: ReturnType<typeof openMarkdown> } | { kind: "source"; text: string; forced: boolean }
+type Mode =
+  | { kind: "visual"; opened: ReturnType<typeof openMarkdown> }
+  | { kind: "html"; text: string }
+  | { kind: "source"; text: string; forced: string | null } // forced: lý do không mở được trình sửa trực quan
 type Dialog = { kind: "exit" } | { kind: "restart" } | { kind: "conflict"; latest: Version } | null
 
-function open(text: string): Mode {
+function open(text: string, isHtml: boolean): Mode {
+  if (isHtml) return { kind: "html", text: normalizeSource(text) }
   const opened = openMarkdown(text)
-  return isLossless(opened, text) ? { kind: "visual", opened } : { kind: "source", text, forced: true }
+  return isLossless(opened, text) ? { kind: "visual", opened } : { kind: "source", text, forced: "File này phải sửa bằng mã nguồn. Trình sửa trực quan chưa giữ nguyên được mọi ký tự của file." }
 }
 
 const clock = () => new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
@@ -52,7 +58,8 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
   const invalidate = useInvalidateDocs(doc.projectId)
   const readerUrl = `/p/${doc.projectId}/d/${doc.id}`
 
-  const [mode, setMode] = useState<Mode>(() => open(content))
+  const isHtml = doc.format === "html"
+  const [mode, setMode] = useState<Mode>(() => open(content, isHtml))
   const visual = useRef<Surface>(null)
   const source = useRef<HTMLTextAreaElement>(null)
   const [dirty, setDirty] = useState(fromDraft)
@@ -62,7 +69,7 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
   const [preview, setPreview] = useState<{ id: string; warnings: Warning[] } | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
 
-  const getContent = useCallback(() => (mode.kind === "visual" ? visual.current?.getContent() : source.current?.value) ?? "", [mode])
+  const getContent = useCallback(() => (mode.kind !== "source" ? visual.current?.getContent() : source.current?.value) ?? "", [mode])
 
   // ---- Bản nháp ----
   const timer = useRef<number | undefined>(undefined)
@@ -117,7 +124,7 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
   const blocker = useBlocker(() => { flushPending.current(); return dirty && !done.current && !draftOk.current })
 
   // ---- Lưu và xem trước ----
-  const fileOf = (text: string) => new File([text], base.filename, { type: "text/markdown" })
+  const fileOf = (text: string) => new File([text], base.filename, { type: isHtml ? "text/html" : "text/markdown" })
   /** Kiểm tra như server để báo ngay. Trả null khi có lỗi. */
   const take = (): string | null => {
     setError(null)
@@ -186,8 +193,12 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
   const switchMode = () => {
     const text = getContent()
     setPreview(null)
-    setMode(mode.kind === "visual" ? { kind: "source", text, forced: false } : open(text))
+    setMode(mode.kind !== "source" ? { kind: "source", text, forced: null } : open(text, isHtml))
   }
+
+  const saveButton = useRef<HTMLButtonElement>(null)
+  // Ctrl+S trong iframe không được lưu: bấm lần nữa (phím tắt của trang này) mới lưu.
+  const onSaveKey = () => { saveButton.current?.focus(); toast.info("Bấm Enter để lưu version mới.") }
 
   const saveRef = useRef(save)
   useEffect(() => { saveRef.current = save })
@@ -226,7 +237,7 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
   )
 
   const latestNumber = Math.max(threadsQ.data?.latestVersion ?? 0, doc.latestVersion)
-  const more = useMemo(() => ({ label: mode.kind === "visual" ? "Sửa mã nguồn" : "Soạn thảo trực quan", Icon: mode.kind === "visual" ? FileCode : PencilLine }), [mode.kind])
+  const more = useMemo(() => ({ label: mode.kind !== "source" ? "Sửa mã nguồn" : "Soạn thảo trực quan", Icon: mode.kind !== "source" ? FileCode : PencilLine }), [mode.kind])
   const moreMenu = (
     <div className="flex shrink-0 items-center gap-1">
       {!isDesktop && openCount > 0 && (
@@ -241,6 +252,7 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
     </div>
   )
 
+  const sourceLabel = isHtml ? "Mã nguồn HTML" : "Mã nguồn Markdown"
   const leaving = blocker.state === "blocked"
   return (
     <div className="flex h-dvh flex-col">
@@ -259,7 +271,7 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
           <span className="max-sm:hidden">{preview ? "Quay lại sửa" : "Xem trước"}</span>
         </Button>
         <Button type="button" variant="outline" className="shrink-0 max-sm:hidden" disabled={busy === "save"} onClick={exit}>Huỷ</Button>
-        <Button type="button" className="shrink-0 max-sm:h-11" disabled={!!busy} onClick={() => void save()}>{busy === "save" && <Spinner aria-hidden />} Lưu</Button>
+        <Button ref={saveButton} type="button" className="shrink-0 max-sm:h-11" disabled={!!busy} onClick={() => void save()}>{busy === "save" && <Spinner aria-hidden />} Lưu</Button>
       </header>
 
       <div className="shrink-0 empty:hidden">
@@ -271,8 +283,10 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
           <Bar role="status" title={`Đã có version ${latestNumber}. Bạn đang sửa từ version ${base.number}.`}
             action={<Button asChild size="sm" variant="outline"><a href={`${readerUrl}?v=${latestNumber}`} target="_blank" rel="noopener">Xem version {latestNumber}</a></Button>} />
         )}
-        {mode.kind === "source" && mode.forced && (
-          <Bar role="status" title="File này phải sửa bằng mã nguồn.">Trình sửa trực quan chưa giữ nguyên được mọi ký tự của file.</Bar>
+        {mode.kind === "source" && mode.forced && <Bar role="status" title={mode.forced} />}
+        {mode.kind === "html" && !preview && /<script\b/i.test(mode.text) && (
+          <Bar role="status" title="Biểu đồ, tab và phần chỉ hiện khi JavaScript chạy sẽ trống hoặc bị ẩn ở đây."
+            action={<Button type="button" size="sm" variant="outline" disabled={!!busy} onClick={switchMode}>Sửa mã nguồn</Button>} />
         )}
         {preview && <Bar role="status" title="Đây là bản xem trước, chưa lưu.">{preview.warnings.map(warningText).join(". ")}</Bar>}
       </div>
@@ -281,12 +295,14 @@ export function EditorView({ doc, me, base, content, fromDraft, reloadLatest, on
         <main className="flex min-w-0 flex-1 flex-col">
           {preview && <PreviewFrame key={preview.id} id={preview.id} onGone={onPreviewGone} />}
           <div hidden={!!preview} className="min-h-0 flex-1">
-            {mode.kind === "visual"
-              ? <VisualEditor ref={visual} opened={mode.opened} disabled={busy === "save"} onChange={onChange} more={moreMenu} />
-              : (
+            {mode.kind === "visual" ? <VisualEditor ref={visual} opened={mode.opened} disabled={busy === "save"} onChange={onChange} more={moreMenu} />
+              : mode.kind === "html" ? (
+                <HtmlEditor ref={visual} docId={doc.id} text={mode.text} fileOf={fileOf} disabled={busy === "save"} onChange={onChange} onSaveKey={onSaveKey} more={moreMenu}
+                  onFail={(text, reason) => setMode({ kind: "source", text, forced: reason })} />
+              ) : (
                 <div className="flex h-full flex-col">
-                  <div className="flex shrink-0 items-center justify-between border-b px-4 py-1"><span className="text-sm text-muted-foreground">Mã nguồn Markdown</span>{moreMenu}</div>
-                  <Textarea ref={source} id="doc-editor" aria-label="Mã nguồn Markdown" defaultValue={mode.text} readOnly={busy === "save"} onChange={onChange} spellCheck={false}
+                  <div className="flex shrink-0 items-center justify-between border-b px-4 py-1"><span className="text-sm text-muted-foreground">{sourceLabel}</span>{moreMenu}</div>
+                  <Textarea ref={source} id="doc-editor" aria-label={sourceLabel} defaultValue={mode.text} readOnly={busy === "save"} onChange={onChange} spellCheck={false}
                     className="field-sizing-fixed min-h-0 flex-1 resize-none rounded-none border-0 bg-white p-4 font-mono text-base leading-relaxed shadow-none sm:text-sm" />
                 </div>
               )}

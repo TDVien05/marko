@@ -13,8 +13,20 @@ import { completeUrl, isSafeUrl } from "../lib/url"
 
 const LEVELS = [1, 2, 3, 4] as const
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
-const keys = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`)
 const Divider = () => <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
+
+export const keys = (k: string) => (isMac ? `⌘${k}` : `Ctrl+${k}`)
+
+export function ToolButton({ label, hint, icon, active, onClick, off }: {
+  label: string; hint: string; icon: React.ReactNode; active: boolean; onClick: () => void; off: boolean
+}) {
+  return (
+    <Hint text={hint ? `${label} (${hint})` : label}>
+      <Button type="button" variant="ghost" size="icon" aria-label={label} aria-pressed={active} disabled={off} className={cn(active && "bg-accent")}
+        onMouseDown={(e) => e.preventDefault()} onClick={onClick}>{icon}</Button>
+    </Hint>
+  )
+}
 
 export function EditorToolbar({ editor, disabled, more }: { editor: Editor; disabled: boolean; more: React.ReactNode }) {
   const s = useEditorState({
@@ -34,11 +46,19 @@ export function EditorToolbar({ editor, disabled, more }: { editor: Editor; disa
   const noBlocks = disabled || s.table
 
   const toggle = (label: string, hint: string, icon: React.ReactNode, active: boolean, onClick: () => void, off = noMarks) => (
-    <Hint text={hint ? `${label} (${hint})` : label}>
-      <Button type="button" variant="ghost" size="icon" aria-label={label} aria-pressed={active} disabled={off} className={cn(active && "bg-accent")}
-        onMouseDown={(e) => e.preventDefault()} onClick={onClick}>{icon}</Button>
-    </Hint>
+    <ToolButton label={label} hint={hint} icon={icon} active={active} onClick={onClick} off={off} />
   )
+
+  const [linkOpen, setLinkOpen] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k" || !editor.isFocused) return
+      e.preventDefault()
+      if (!noMarks) setLinkOpen(true)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  })
 
   return (
     <div role="group" aria-label="Định dạng" className="flex shrink-0 items-center gap-0.5 border-b bg-background px-2 py-1">
@@ -57,7 +77,13 @@ export function EditorToolbar({ editor, disabled, more }: { editor: Editor; disa
         {toggle("Nghiêng", keys("I"), <Italic aria-hidden />, s.italic, () => run().toggleItalic().run())}
         {toggle("Gạch ngang", "", <Strikethrough aria-hidden />, s.strike, () => run().toggleStrike().run())}
         {toggle("Code trong câu", keys("E"), <Code aria-hidden />, s.inlineCode, () => run().toggleCode().run())}
-        <LinkButton editor={editor} active={s.link} disabled={noMarks} />
+        <LinkButton active={s.link} disabled={noMarks} open={linkOpen} onOpenChange={setLinkOpen} getHref={() => String(editor.getAttributes("link").href ?? "")} refocus={() => editor.commands.focus()}
+          onSet={(href, typed) => {
+            const chain = editor.chain().focus()
+            if (editor.state.selection.empty && !s.link) chain.insertContent({ type: "text", text: typed, marks: [{ type: "link", attrs: { href } }] }).run()
+            else chain.extendMarkRange("link").setLink({ href }).run()
+          }}
+          onUnset={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()} />
         <Divider />
         <Menu label="Danh sách" icon={s.task ? <ListChecks aria-hidden /> : s.ordered ? <ListOrdered aria-hidden /> : <List aria-hidden />} active={s.bullet || s.ordered || s.task} disabled={noBlocks} editor={editor}>
           <DropdownMenuItem onSelect={() => run().toggleBulletList().run()}><List aria-hidden /> Gạch đầu dòng</DropdownMenuItem>
@@ -110,58 +136,49 @@ function Menu({ label, text, icon, active, disabled, editor, children }: {
   )
 }
 
-function LinkButton({ editor, active, disabled }: { editor: Editor; active: boolean; disabled: boolean }) {
-  const [open, setOpen] = useState(false)
-  const [url, setUrl] = useState("")
-  const [error, setError] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
-  const change = (next: boolean) => {
-    if (next) { setUrl(String(editor.getAttributes("link").href ?? "")); setError(false) }
-    setOpen(next)
-  }
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k" || !editor.isFocused) return
-      e.preventDefault()
-      if (!disabled) change(true)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  })
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const href = completeUrl(url)
-    if (!isSafeUrl(href)) { setError(true); input.current?.focus(); return }
-    const chain = editor.chain().focus()
-    if (editor.state.selection.empty && !active) chain.insertContent({ type: "text", text: url.trim(), marks: [{ type: "link", attrs: { href } }] }).run()
-    else chain.extendMarkRange("link").setLink({ href }).run()
-    setOpen(false)
-  }
-
+/** Hộp nhập link dùng chung cho trình sửa Markdown và HTML. onSet nhận địa chỉ (và chữ người dùng gõ) đã qua completeUrl và isSafeUrl. */
+export function LinkButton({ active, disabled, open, onOpenChange, getHref, onSet, onUnset, refocus }: {
+  active: boolean; disabled: boolean; open: boolean; onOpenChange: (open: boolean) => void
+  getHref: () => string; onSet: (href: string, typed: string) => void; onUnset: () => void; refocus: () => void
+}) {
   return (
-    <Popover open={open} onOpenChange={change}>
+    <Popover open={open} onOpenChange={onOpenChange} modal>
       <Hint text={`Link (${keys("K")})`}>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost" size="icon" aria-label="Link" aria-pressed={active} disabled={disabled} className={cn(active && "bg-accent")}><Link2 aria-hidden /></Button>
         </PopoverTrigger>
       </Hint>
-      <PopoverContent align="start" className="w-[min(92vw,22rem)]" onCloseAutoFocus={(e) => { e.preventDefault(); editor.commands.focus() }}>
-        <form onSubmit={submit} noValidate className="space-y-3">
-          <Field data-invalid={error || undefined}>
-            <FieldLabel htmlFor="link-url">Địa chỉ link</FieldLabel>
-            <Input id="link-url" ref={input} value={url} inputMode="url" autoComplete="off" placeholder="https://…" aria-invalid={error || undefined} aria-describedby={error ? "link-error" : undefined}
-              onChange={(e) => { setUrl(e.target.value); setError(false) }} />
-            {error && <FieldError id="link-error">Nhập địa chỉ web, email, #mục hoặc đường dẫn tương đối.</FieldError>}
-          </Field>
-          <div className="flex justify-end gap-2">
-            {active && <Button type="button" variant="outline" onClick={() => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); setOpen(false) }}>Bỏ link</Button>}
-            <Button type="submit">{active ? "Đổi link" : "Thêm link"}</Button>
-          </div>
-        </form>
+      <PopoverContent align="start" className="w-[min(92vw,22rem)]" onCloseAutoFocus={(e) => { e.preventDefault(); refocus() }}>
+        <LinkForm active={active} initial={getHref()} onSet={(href, typed) => { onSet(href, typed); onOpenChange(false) }} onUnset={() => { onUnset(); onOpenChange(false) }} />
       </PopoverContent>
     </Popover>
+  )
+}
+
+// Mỗi lần mở hộp là một lần dựng form, nên ô nhập luôn bắt đầu từ link hiện có.
+function LinkForm({ active, initial, onSet, onUnset }: { active: boolean; initial: string; onSet: (href: string, typed: string) => void; onUnset: () => void }) {
+  const [url, setUrl] = useState(initial)
+  const [error, setError] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const href = completeUrl(url)
+    if (!isSafeUrl(href)) { setError(true); input.current?.focus(); return }
+    onSet(href, url.trim())
+  }
+  return (
+    <form onSubmit={submit} noValidate className="space-y-3">
+      <Field data-invalid={error || undefined}>
+        <FieldLabel htmlFor="link-url">Địa chỉ link</FieldLabel>
+        <Input id="link-url" ref={input} value={url} inputMode="url" autoComplete="off" placeholder="https://…" aria-invalid={error || undefined} aria-describedby={error ? "link-error" : undefined}
+          onChange={(e) => { setUrl(e.target.value); setError(false) }} />
+        {error && <FieldError id="link-error">Nhập địa chỉ web, email, #mục hoặc đường dẫn tương đối.</FieldError>}
+      </Field>
+      <div className="flex justify-end gap-2">
+        {active && <Button type="button" variant="outline" onClick={onUnset}>Bỏ link</Button>}
+        <Button type="submit">{active ? "Đổi link" : "Thêm link"}</Button>
+      </div>
+    </form>
   )
 }

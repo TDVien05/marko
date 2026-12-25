@@ -26,7 +26,7 @@ frontend/
   src/lib/                api client, tiện ích
   src/features/
     auth/ projects/ members/ invitations/ documents/ reader/ comments/
-    editor/               trình sửa Markdown, chỉ tải ở route /edit. lib/ tách khối, ghép lại, nháp
+    editor/               trình sửa Markdown và HTML, chỉ tải ở route /edit. lib/ tách khối, ghép lại, lọc khối HTML, nháp
   src/viewer/             anchor.ts (hàm thuần), viewer.ts (chạy trong iframe), protocol.ts
   e2e/                    Playwright
 ```
@@ -228,7 +228,7 @@ create table notifications (
 | `PATCH /api/documents/{id}` | `{title}` | `Doc` |
 | `DELETE /api/documents/{id}` | | 204 |
 | `POST /api/documents/{id}/versions?base=<versionId>` | multipart, field `file` | 201 `{version: Version, warnings: Warning[]}`. `base` tuỳ chọn, xem "Sửa trên web" |
-| `POST /api/documents/{id}/preview?mode=view\|edit` | multipart, field `file` | 201 `{id: string, warnings: Warning[]}`. Chỉ admin |
+| `POST /api/documents/{id}/preview?mode=view\|edit` | multipart, field `file` | 201 `{id: string, warnings: Warning[], regions?: string[]}`. `regions` (chỉ `mode=edit`): các vị trí `đầu:cuối` đã gắn, trang cha chỉ nhận message sửa của các vị trí này. Chỉ admin |
 | `GET /api/previews/{id}/render` | | HTML. Chỉ người tạo, khi còn là admin; bản của người khác hoặc đã hết hạn: 404 |
 | `POST /api/documents/{id}/images` | multipart, field `file`, một ảnh | 200 `{warnings: Warning[]}`: cảnh báo còn lại của version mới nhất. Chỉ admin |
 | `GET /api/documents/{id}/warnings` | | 200 `{warnings: Warning[]}`. Chỉ admin |
@@ -245,6 +245,8 @@ create table notifications (
 #### Sửa trên web
 
 - Trình sửa Markdown (`features/editor`) chạy trong trang của app. Nội dung file chỉ vào DOM qua các loại khối đã khai báo trong `lib/extensions.ts`, không bao giờ qua `innerHTML`; HTML thô là khối khoá hiện dạng chữ. Khối không đổi được ghi lại nguyên văn. Nháp ở localStorage khoá `marko:edit:<userId>:<docId>`: `{content, baseVersionId}`.
+- Trình sửa HTML (`HtmlEditor`) mở một bản `mode=edit` trong iframe sandbox y như trang đọc. Mỗi khối trong `regions` là một `contenteditable`; viewer chỉ ghi vào DOM qua `execCommand` nên undo và bộ gõ giữ nguyên. Khi gõ, viewer gửi `marko:edit`; cha giữ Map `id → html` và khi lấy nội dung (`applyEdits`, `lib/html.ts`) mới lọc từng khối: chỉ giữ chữ, `b strong i em code u s br`, `a` với `href` an toàn (hoặc đã có trong file), thẻ khác bị bỏ vỏ, script, style, chú thích bị bỏ. Khối lọc ra giống đoạn gốc thì giữ nguyên từng ký tự (kể cả `&nbsp;`, chữ hoa thẻ). Bản sửa ghép lại từ trái sang phải trên vị trí của file gốc nên phần ngoài khối không đổi ký tự nào. Trong `<pre>` Enter được viewer đổi thành `\n` trong bản gửi đi.
+- Không message nào từ iframe dẫn tới lưu. Ctrl+S trong iframe chỉ gửi `marko:edit-shortcut` `save`: cha đưa focus tới nút Lưu và nhắc "Bấm Enter để lưu version mới."; bấm Ctrl+S lần nữa (ở trang cha) mới lưu. Đang lưu thì khung iframe `inert`. Iframe tải lại (tài liệu tự chuyển trang) thì cha dựng lại bản sửa từ chữ đang có.
 - `base` là version mà người dùng bắt đầu sửa. Có `base` thì sau khi khoá dòng `documents`: nội dung trùng version mới nhất → 200 kèm version đó, không tạo mới, không thông báo (gửi lại sau lỗi mạng cũng vào nhánh này); `base` không phải version mới nhất → 409 `VERSION_CONFLICT`; còn lại → tạo version, 201. Không có `base` (upload file) thì luôn tạo version.
 - Xem trước dùng lại `prepare` (cùng kiểm tra, hàng đợi và ngân sách render với upload), có nhúng ảnh thật, không ghi database. Giới hạn 120 lần/giờ mỗi người (khoá `preview:<actor>`). Giữ trong bộ nhớ: mỗi người một bản, 10 phút, tổng 128 MB, đầy thì bỏ bản cũ nhất. Client gặp 404 thì tạo lại. Header như `/versions/{id}/render`, riêng `Cache-Control: no-store` và không có ETag.
 - `mode=edit` chỉ cho HTML (Markdown: 400). Mỗi khối chữ sửa được mang `data-marko-e="đầu:cuối"`: vị trí **nội dung** của khối trong file đã chuẩn hoá, tính theo đơn vị UTF-16 nên client cắt thẳng bằng `slice`. Client phải gửi đúng nội dung tải từ `/download` hoặc tự chuẩn hoá NFC, `\n` trước khi gửi, nếu không vị trí sẽ lệch.
@@ -333,12 +335,17 @@ offsetsToRange(index, start: number, end: number): Range | null
 | { type: "marko:thread-hidden"; id: string }        // có vị trí nhưng đang bị ẩn
 | { type: "marko:active-heading"; id: string | null }
 | { type: "marko:comment-shortcut" }
+| { type: "marko:edit"; id: string; html: string }   // chỉ bản sửa HTML: nội dung khối `id` (= data-marko-e) sau khi sửa
+| { type: "marko:edit-state"; state: { bold: boolean | null; italic: boolean | null; link: string | null } | null; undo: boolean; redo: boolean }  // state null: con trỏ ngoài khối; bold/italic null: không dùng được
+| { type: "marko:edit-shortcut"; key: "link" | "save" }
 // cha -> iframe
 | { type: "marko:set-anchors"; anchors: { id: string; anchor: Anchor }[]; activeId: string | null }
 | { type: "marko:focus-thread"; id: string }
 | { type: "marko:scroll-to-heading"; id: string }
+| { type: "marko:edit-command"; command: "bold" | "italic" | "undo" | "redo" | "link"; href: string }  // link + "" = bỏ link
 ```
 
+- Viewer vào chế độ sửa khi script của chính Marko có thuộc tính `data-marko-edit` (chỉ `mode=edit` thêm; file không giả được vì CSP và `data-marko-e` giả bị bỏ). Chỉ `PreviewFrame` của trình sửa HTML truyền `onEdit` vào `useViewerBridge`, nên trang đọc bỏ qua `marko:edit*` giả mạo. `marko:edit` tối đa 4 MB, `href` tối đa 2048 ký tự.
 - Cha gửi với `targetOrigin` là `"*"` (iframe có origin rỗng) và chỉ gửi vào `contentWindow` của iframe đó. Iframe gửi với `targetOrigin` là `data-app-origin`.
 - Cha chỉ gửi anchor của thread đang mở cộng với bản nháp (`id: "draft"`), sau khi nhận `ready`. Thread đã resolve không cần tô nền.
 - Cha giới hạn: tối đa 500 heading, text cắt ở 200 ký tự, anchor kiểm tra như server.

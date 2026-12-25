@@ -167,7 +167,7 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 
 ### 4.8 Sửa và đề xuất sửa trên web
 
-Yêu cầu EDIT-1 tới EDIT-14 và SUG-1 tới SUG-10 nằm ở [docs/EDITOR.md](docs/EDITOR.md). Backend đã có. Giao diện đã có phần sửa Markdown (EDIT-1 tới EDIT-10); sửa HTML và đề xuất sửa chưa làm.
+Yêu cầu EDIT-1 tới EDIT-14 và SUG-1 tới SUG-10 nằm ở [docs/EDITOR.md](docs/EDITOR.md). Backend đã có. Giao diện đã có phần sửa Markdown và sửa HTML tại chỗ (EDIT-1 tới EDIT-10, riêng HTML chưa thử gõ tiếng Việt trên máy thật); đề xuất sửa chưa làm.
 
 ## 5. Màn hình
 
@@ -182,7 +182,7 @@ Yêu cầu EDIT-1 tới EDIT-14 và SUG-1 tới SUG-10 nằm ở [docs/EDITOR.md
 | `/p/[projectId]/members` | Thành viên, lời mời đang chờ. Member chỉ xem danh sách thành viên |
 | `/p/[projectId]/settings` | Tên, mô tả, xoá project (admin); tắt email, rời project (mọi người) |
 | `/p/[projectId]/d/[docId]` | Trang đọc. Tham số `?v=3` chọn version, `?thread=<id>` mở thread |
-| `/p/[projectId]/d/[docId]/edit` | Trình sửa Markdown, chỉ admin |
+| `/p/[projectId]/d/[docId]/edit` | Trình sửa tài liệu, chỉ admin |
 
 **Trang đọc trên desktop (từ 1024px)**
 

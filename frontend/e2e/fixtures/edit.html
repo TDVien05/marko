@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Báo cáo thử sửa HTML</title>
+<style>
+  body { font-family: Georgia, serif; margin: 24px; color: #1f2937; background: #fff; }
+  h1 { color: #7c2d12; }
+  pre { background: #f5f5f4; padding: 8px; white-space: pre-wrap; }
+  td, th { border: 1px solid #a8a29e; padding: 4px 8px; }
+</style>
+</head>
+<body>
+<!-- Ghi chú này không được hiện trong trình sửa -->
+<h1>Báo cáo thử sửa</h1>
+<p>Đoạn mở đầu có <STRONG>đậm</STRONG>, <em>nghiêng</em> và emoji 🎉.</p>
+<p>Ký hiệu &amp; và khoảng&nbsp;trắng. Gọi <a href='tel:+84901234567'>đường dây</a> hoặc xem <a href="https://example.com/">trang ngoài</a>.</p>
+<p id="js-note">Chưa chạy</p>
+<ul>
+<li>Mục thứ nhất
+<li>Mục thứ hai
+</ul>
+<pre>
+dòng một
+dòng hai</pre>
+<table>
+<tr><th>Tiêu chí</th><th>Ngưỡng</th></tr>
+<tr><td>Tốc độ</td><td>2 giây</td></tr>
+</table>
+<p>Đoạn cuối.</p>
+<script>
+  document.getElementById('js-note').textContent = 'Script đã chạy trong trang đọc'
+</script>
+</body>
+</html>

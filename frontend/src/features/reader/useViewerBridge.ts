@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { DRAFT_ID, type Anchor, type HeadingInfo, type ParentMessage, type Rect } from "@/viewer/protocol"
+import { DRAFT_ID, type Anchor, type EditViewerMessage, type HeadingInfo, type ParentMessage, type Rect } from "@/viewer/protocol"
 import { parseViewerMessage } from "./lib/messages"
 import type { Positions } from "./lib/order"
 
@@ -12,6 +12,8 @@ type Options = {
   onThreadClick: (id: string) => void
   onThreadHidden: (id: string) => void
   onShortcut: () => void
+  /** Chỉ trình sửa truyền vào; trang đọc không, nên message sửa giả mạo ở đó vô tác dụng. */
+  onEdit?: (m: EditViewerMessage) => void
 }
 
 /**
@@ -76,6 +78,11 @@ export function useViewerBridge(opts: Options) {
         case "marko:comment-shortcut":
           latest.current.onShortcut()
           break
+        case "marko:edit":
+        case "marko:edit-state":
+        case "marko:edit-shortcut":
+          latest.current.onEdit?.(m)
+          break
       }
     }
     window.addEventListener("message", onMessage)
@@ -88,5 +95,5 @@ export function useViewerBridge(opts: Options) {
   const focusThread = useCallback((id: string) => post({ type: "marko:focus-thread", id }), [post])
   const scrollToHeading = useCallback((id: string) => post({ type: "marko:scroll-to-heading", id }), [post])
 
-  return { iframeRef, ready, headings, activeHeading, positions, selection, setSelection, focusThread, scrollToHeading }
+  return { iframeRef, post, ready, headings, activeHeading, positions, selection, setSelection, focusThread, scrollToHeading }
 }
