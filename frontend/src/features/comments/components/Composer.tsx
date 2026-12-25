@@ -54,7 +54,7 @@ export function Composer({ label, value, mentions, onChange, members, onSubmit, 
     const q = fold(trigger.query)
     return members.filter((m) => fold(m.name).includes(q) || fold(m.email.split("@")[0]).startsWith(q)).slice(0, 8)
   }, [trigger, members])
-  const open = trigger !== null && candidates.length > 0
+  const open = trigger !== null && candidates.length > 0 && !submitting
 
   useLayoutEffect(() => {
     if (pendingCaret.current !== null && ref.current) {
@@ -83,7 +83,7 @@ export function Composer({ label, value, mentions, onChange, members, onSubmit, 
   }
 
   function pick(m: Member) {
-    if (!trigger || !ref.current) return
+    if (submitting || !trigger || !ref.current) return
     const pos = ref.current.selectionStart ?? value.length
     const insert = `@${m.name} `
     const next = value.slice(0, trigger.start) + insert + value.slice(pos)
@@ -115,6 +115,7 @@ export function Composer({ label, value, mentions, onChange, members, onSubmit, 
               ref={ref}
               aria-label={label}
               value={value}
+              readOnly={submitting}
               placeholder={placeholder ?? "Viết comment… Gõ @ để nhắc thành viên"}
               rows={3}
               className="min-h-20"

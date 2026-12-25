@@ -78,10 +78,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, mailer mail.Mailer) (*App, error
 	return &App{Handler: h, bg: runner, stop: stop, notifier: notifier}, nil
 }
 
-// Close dừng vòng nền, xả hàng chờ email thông báo rồi chờ các email đang gửi (tối đa đến khi ctx hết hạn).
+// Close dừng vòng nền rồi chờ các email đang gửi (tối đa đến khi ctx hết hạn). Email thông báo chưa gửi ở lại database.
 func (a *App) Close(ctx context.Context) error {
 	a.stop()
-	a.bg.Go("notify-flush", 15*time.Second, a.notifier.Flush)
+	a.bg.Go("notify-close", 25*time.Second, a.notifier.Close)
 	return a.bg.Close(ctx)
 }
 

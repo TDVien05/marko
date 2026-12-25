@@ -19,7 +19,7 @@ type Service struct {
 	repo   Repository
 	cfg    config.Config
 	mailer mail.Mailer
-	mu     sync.Mutex // bao một lượt gửi email: Flush chờ lượt đang chạy xong
+	mu     sync.Mutex // bao một lượt gửi email: Close chờ lượt đang chạy xong
 }
 
 func NewService(pool *pgxpool.Pool, cfg config.Config, mailer mail.Mailer) *Service {
@@ -79,8 +79,16 @@ func (s *Service) cleanup(ctx context.Context) {
 	}
 }
 
-// Flush gửi mọi nhóm đang chờ, bỏ qua thời gian chờ; mỗi nhóm thử một lần. Gọi khi tắt server.
-func (s *Service) Flush(ctx context.Context) { s.sendDue(ctx, ctx, true) }
+// Close chờ lượt đang gửi xong. Không xả hàng chờ: nó nằm trong database nên bản chạy sau gửi tiếp, còn xả ngay
+// trước khi bị SIGKILL thì dễ gửi trùng. NotifyDelay = 0 (chỉ có trong test) không có vòng nền nên xả ở đây.
+func (s *Service) Close(ctx context.Context) {
+	if s.cfg.NotifyDelay == 0 {
+		s.sendDue(ctx, ctx, true)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+}
 
 // sendDue làm việc với ctx; stop dừng việc nhận nhóm mới (nhưng không huỷ nhóm đang gửi).
 func (s *Service) sendDue(ctx, stop context.Context, all bool) {
@@ -102,7 +110,7 @@ func (s *Service) sendDue(ctx, stop context.Context, all bool) {
 }
 
 func (s *Service) sendGroup(ctx context.Context, g group) {
-	ids, err := s.repo.Claim(ctx, s.pool, g)
+	ids, until, err := s.repo.Claim(ctx, s.pool, g)
 	if err != nil {
 		slog.Error("nhận việc gửi email thông báo lỗi", "err", err.Error())
 		return
@@ -110,26 +118,29 @@ func (s *Service) sendGroup(ctx context.Context, g group) {
 	if len(ids) == 0 {
 		return // bản khác đã nhận
 	}
-	rows, err := s.repo.MailRows(ctx, s.pool, ids)
+	sctx, cancel := context.WithTimeout(ctx, 10*time.Second) // ngắn hơn hẳn leaseTime
+	defer cancel()
+	rows, err := s.repo.MailRows(sctx, s.pool, ids)
 	if err == nil && len(rows) > 0 {
 		var msg mail.Message
 		if msg, err = s.build(rows); err == nil {
-			sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			err = s.mailer.Send(sctx, msg)
-			cancel()
 		}
 	}
+	// ctx của lượt gửi có thể đã hết hạn, nhưng việc ghi kết quả vẫn phải chạy.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	if err == nil {
+		if err := s.repo.Done(rctx, s.pool, ids, until); err != nil {
+			slog.Error("ghi kết quả gửi email thông báo lỗi, có thể gửi trùng", "err", err.Error())
+		}
 		return
 	}
 	slog.Error("gửi email thông báo lỗi", "err", err.Error())
-	// ctx của lượt gửi có thể đã hết hạn, nhưng việc trả lại hàng chờ vẫn phải chạy.
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	retried, rerr := s.repo.Release(rctx, s.pool, ids, s.cfg.NotifyDelay)
+	gave, rerr := s.repo.Release(rctx, s.pool, ids, until, s.cfg.NotifyDelay)
 	if rerr != nil {
 		slog.Error("trả thông báo về hàng chờ email lỗi", "err", rerr.Error())
-	} else if gave := int64(len(ids)) - retried; gave > 0 {
+	} else if gave > 0 {
 		slog.Error("bỏ gửi email thông báo sau 5 lần thử", "count", gave)
 	}
 }

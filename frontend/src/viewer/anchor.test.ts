@@ -386,3 +386,68 @@ describe("anchor: biên kết quả và hiệu năng", () => {
     expect(correct).toBeGreaterThanOrEqual(495)
   }, 30_000)
 })
+
+
+describe("anchor: câu lặp và ô giống nhau trong mục hoặc bảng", () => {
+  const INTRO = "Phần mở đầu của tài liệu, không liên quan đến các mục bên dưới.\n\n"
+  const OUTRO = "\n\nHết tài liệu."
+  const body = "Nhóm phụ trách ghi nhận đầy đủ hồ sơ nộp đúng hạn cho phòng hành chính."
+  const names = ["Mục A", "Mục B", "Mục C"]
+  // Mỗi mục là "## tên", dòng trống, rồi nội dung; mục cách nhau bằng dòng trống.
+  const build = (intro: string, bodies: string[], outro: string) =>
+    intro + bodies.map((b, j) => `## ${names[j]}\n\n${b}`).join("\n\n") + outro
+  const bodyStart = (intro: string, bodies: string[], i: number) =>
+    intro.length + bodies.slice(0, i).reduce((n, b, j) => n + `## ${names[j]}\n\n`.length + b.length + 2, 0) + `## ${names[i]}\n\n`.length
+  const edit = (b: string) => b.replace("đúng hạn", "trước hạn")
+
+  for (const k of [2, 3]) {
+    for (const intro of ["", INTRO]) {
+      it(`câu lặp ở ${k} mục, có chữ sau mục cuối, sửa một mục thì trỏ đúng mục đó (chèn đầu file: ${intro ? "có" : "không"})`, () => {
+        const orig = Array.from({ length: k }, () => body)
+        const text0 = build("", orig, OUTRO)
+        for (let i = 0; i < k; i++) {
+          const s = bodyStart("", orig, i)
+          const a = createAnchor(text0, s, s + body.length)!
+          const edited = orig.map((b, j) => (j === i ? edit(b) : b))
+          const want = bodyStart(intro, edited, i)
+          expect(resolveAnchor(build(intro, edited, OUTRO), a), `mục ${i + 1}/${k}`).toEqual({ start: want, end: want + edited[i].length })
+        }
+      })
+    }
+  }
+
+  // Mục cuối là phần cuối file: anchor không có suffix. Chưa xử lý được nên test này đỏ.
+  for (const k of [2, 3]) {
+    for (const intro of ["", INTRO]) {
+      it(`câu lặp ở ${k} mục, mục cuối là phần cuối file, sửa mục cuối thì trỏ đúng mục đó (chèn đầu file: ${intro ? "có" : "không"})`, () => {
+        const orig = Array.from({ length: k }, () => body)
+        const s = bodyStart("", orig, k - 1)
+        const a = createAnchor(build("", orig, ""), s, s + body.length)!
+        const edited = orig.map((b, j) => (j === k - 1 ? edit(b) : b))
+        const want = bodyStart(intro, edited, k - 1)
+        expect(resolveAnchor(build(intro, edited, ""), a)).toEqual({ start: want, end: want + edited[k - 1].length })
+      })
+    }
+  }
+
+  const rows = ["Viết báo cáo", "Gửi hồ sơ", "Nộp bản in"]
+  const table = (row2: string) => "Việc | Trạng thái\n" + rows.map((r, j) => `${r} | ${j === 1 ? row2 : "Xong"}`).join("\n") + "\n\nHết bảng."
+  for (const intro of ["", INTRO]) {
+    it(`ô "Xong" thành "Đang làm" khi dòng khác cũng "Xong" thì không trỏ sang dòng khác (chèn đầu file: ${intro ? "có" : "không"})`, () => {
+      const text0 = table("Xong")
+      const s = text0.indexOf("Gửi hồ sơ | Xong") + "Gửi hồ sơ | ".length
+      const a = createAnchor(text0, s, s + "Xong".length)!
+      expect(resolveAnchor(intro + table("Đang làm"), a)).toBeNull()
+    })
+  }
+
+  it("xoá một bản trong bốn bản sao giống hệt cùng ngữ cảnh: còn ba bản nên orphan, không đoán", () => {
+    const W = "Điều khoản thanh toán chung áp dụng cho mọi hợp đồng của công ty: "
+    const P = "Khoản thanh toán trong 30 ngày kể từ ngày nhận hoá đơn."
+    const unit = W + P
+    const original = unit.repeat(4) + W
+    const s = unit.length * 3 + W.length
+    const a = createAnchor(original, s, s + P.length)!
+    expect(resolveAnchor(unit.repeat(3) + W, a)).toBeNull()
+  })
+})

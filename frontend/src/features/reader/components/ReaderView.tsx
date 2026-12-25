@@ -22,7 +22,7 @@ import { useCreateThread } from "@/features/comments/api"
 import { activeMentionIds, clearDraft, NEW_SLOT, newDraft } from "@/features/comments/lib/drafts"
 import { useDraft } from "@/features/comments/useDraft"
 import { useMediaQuery } from "@/hooks/use-media-query"
-import { errorMessage } from "@/lib/api"
+import { ApiError, errorMessage, get } from "@/lib/api"
 import { randomId } from "@/lib/format"
 import { idsToRead } from "@/lib/notifications"
 import type { Anchor, DocDetail, Member, Project, ThreadsResponse, User } from "@/lib/types"
@@ -57,7 +57,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
   const [pendingFocus, setPendingFocus] = useState<{ id: string; n: number } | null>(null)
   const [missing, setMissing] = useState<{ reason: "gone" | "version"; versionNumber?: number } | null>(null)
   const [newNotice, setNewNotice] = useState<string | null>(null)
-  const [frameSlow, setFrameSlow] = useState(false)
+  const [frameError, setFrameError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const [frameKey, setFrameKey] = useState(0)
   const [readId, setReadId] = useState<string | null>(null)
@@ -107,6 +107,8 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
 
   const startComment = useCallback((anchor: Anchor | null) => {
     if (pin.readOnly) return
+    // Đang gửi thì không đụng bản nháp: clear() khi gửi xong sẽ xoá luôn nội dung vừa chuyển sang.
+    if (createThread.isPending) { toast.info("Đang gửi comment, vui lòng chờ một chút."); return }
     const cur = newApi.draft
     if (cur && cur.text.trim() && (cur.anchor?.exact ?? null) !== (anchor?.exact ?? null)) {
       setNewNotice("Đã giữ nội dung bạn đang viết và chuyển sang đoạn vừa chọn.")
@@ -115,7 +117,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     setTab("open")
     setSelection(null)
     if (!isDesktop) setSheetOpen(true)
-  }, [pin, newApi, isDesktop, setSelection])
+  }, [pin, newApi, isDesktop, setSelection, createThread.isPending])
 
   useEffect(() => {
     actions.current = {
@@ -189,11 +191,23 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     el?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
   }, [activeId, tab, sheetOpen, threads])
 
+  const readyRef = useRef(bridge.ready)
+  readyRef.current = bridge.ready
   useEffect(() => {
-    if (bridge.ready) return
-    const t = window.setTimeout(() => setFrameSlow(true), 12_000)
+    if (bridge.ready) { setFrameError(null); return }
+    const t = window.setTimeout(() => setFrameError((e) => e ?? "Tài liệu tải lâu hơn dự kiến hoặc không hiển thị được."), 12_000)
     return () => window.clearTimeout(t)
-  }, [bridge.ready])
+  }, [bridge.ready, frameKey])
+
+  // Iframe không đọc được body lỗi, nên hỏi lại URL để lấy message của server.
+  const checkFrame = () => {
+    window.setTimeout(() => {
+      if (readyRef.current) return
+      get(`/api/versions/${pin.versionId}/render`).catch((e) => {
+        if (e instanceof ApiError && !readyRef.current) setFrameError(errorMessage(e)) // body là HTML thì cứ chờ tiếp
+      })
+    }, 1000)
+  }
 
   const submitNew = () => {
     if (!draft) return
@@ -366,6 +380,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
               <iframe
                 id="doc-frame"
                 key={frameKey}
+                onLoad={checkFrame}
                 ref={bridge.iframeRef}
                 title={`Nội dung tài liệu: ${doc.title}`}
                 src={`/api/versions/${pin.versionId}/render`}
@@ -373,11 +388,11 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
                 className="absolute inset-0 size-full border-0 bg-white"
               />
               {!bridge.ready && (
-                <div className="absolute inset-0 bg-background p-6" role={frameSlow ? "alert" : "status"}>
-                  {frameSlow ? (
+                <div className="absolute inset-0 bg-background p-6" role={frameError ? "alert" : "status"}>
+                  {frameError ? (
                     <Empty className="h-full">
-                      <EmptyHeader><EmptyDescription>Tài liệu tải lâu hơn dự kiến hoặc không hiển thị được.</EmptyDescription></EmptyHeader>
-                      <EmptyContent><Button variant="outline" onClick={() => { setFrameSlow(false); setFrameKey((k) => k + 1) }}>Tải lại tài liệu</Button></EmptyContent>
+                      <EmptyHeader><EmptyDescription>{frameError}</EmptyDescription></EmptyHeader>
+                      <EmptyContent><Button variant="outline" onClick={() => { setFrameError(null); setFrameKey((k) => k + 1) }}>Tải lại tài liệu</Button></EmptyContent>
                     </Empty>
                   ) : (
                     <div className="space-y-3"><span className="sr-only">Đang tải tài liệu…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-full" /></div>

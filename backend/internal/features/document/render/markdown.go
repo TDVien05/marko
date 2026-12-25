@@ -2,8 +2,8 @@ package render
 
 import (
 	"bytes"
-	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -15,6 +15,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	ghtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -56,7 +57,8 @@ func newPolicy() *bluemonday.Policy {
 }
 
 // idGen tạo ID heading: chữ thường, giữ chữ Unicode và số, khoảng trắng thành "-", trùng thì thêm -1, -2.
-type idGen struct{ used map[string]bool }
+// Khoá là ID đã dùng, giá trị là hậu tố lớn nhất đã thử cho tên đó, để tên lặp nhiều lần không dò lại từ 1.
+type idGen map[string]int
 
 func slug(s string) string {
 	var b strings.Builder
@@ -71,20 +73,28 @@ func slug(s string) string {
 	return b.String()
 }
 
-func (g *idGen) Generate(value []byte, _ ast.NodeKind) []byte {
+func (g idGen) Generate(value []byte, _ ast.NodeKind) []byte {
 	base := slug(string(value))
 	if strings.Trim(base, "-") == "" {
 		base = "section"
 	}
 	id := base
-	for n := 1; g.used[id]; n++ {
-		id = fmt.Sprintf("%s-%d", base, n)
+	n, dup := g[base]
+	for dup {
+		n++
+		id = base + "-" + strconv.Itoa(n)
+		_, dup = g[id]
 	}
-	g.used[id] = true
+	g[id] = 0
+	g[base] = n
 	return []byte(id)
 }
 
-func (g *idGen) Put(value []byte) { g.used[string(value)] = true }
+func (g idGen) Put(value []byte) {
+	if _, ok := g[string(value)]; !ok {
+		g[string(value)] = 0
+	}
+}
 
 // splitFrontmatter lấy title từ khối YAML đầu file (chỉ cần khoá title) và trả phần còn lại.
 func splitFrontmatter(s string) (title, body string) {
@@ -128,9 +138,12 @@ func unquote(v string) string {
 	return strings.TrimSpace(v)
 }
 
-func fragment(s string) []*html.Node {
-	nodes, _ := html.ParseFragment(strings.NewReader(s), &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body})
-	return nodes
+// eachToken đọc theo token, không dựng cây: nhanh, ít bộ nhớ, không vướng giới hạn 512 cấp lồng của html.Parse.
+func eachToken(s string, fn func(html.Token)) {
+	z := html.NewTokenizer(strings.NewReader(s))
+	for z.Next() != html.ErrorToken {
+		fn(z.Token())
+	}
 }
 
 func textOf(n *html.Node) string {
@@ -159,17 +172,20 @@ func attr(n *html.Node, key string) (string, bool) {
 
 func (r *Renderer) renderMarkdown(src string, embed Embed) (Page, error) {
 	fmTitle, body := splitFrontmatter(src)
-	ctx := parser.NewContext(parser.WithIDs(&idGen{used: map[string]bool{}}))
+	ctx := parser.NewContext(parser.WithIDs(idGen{}))
 	var buf bytes.Buffer
-	if err := md.Convert([]byte(body), &buf, parser.WithContext(ctx)); err != nil {
+	b := []byte(body)
+	doc := md.Parser().Parse(text.NewReader(b), parser.WithContext(ctx))
+	limitHighlight(doc)
+	if err := md.Renderer().Render(&buf, b, doc); err != nil {
 		return Page{}, err
 	}
 	raw := buf.String()
 
 	scripts := 0
-	for _, n := range fragment(raw) {
-		walk(n, func(n *html.Node) {
-			if n.Type == html.ElementNode && n.DataAtom == atom.Script {
+	if strings.Contains(strings.ToLower(raw), "<script") {
+		eachToken(raw, func(t html.Token) {
+			if t.DataAtom == atom.Script && t.Type != html.EndTagToken {
 				scripts++
 			}
 		})
@@ -177,25 +193,29 @@ func (r *Renderer) renderMarkdown(src string, embed Embed) (Page, error) {
 
 	clean := policy.Sanitize(raw)
 	imgs, hasContent := newImages(), false
-	h1 := ""
-	for _, n := range fragment(clean) {
-		walk(n, func(n *html.Node) {
-			switch {
-			case n.Type == html.TextNode && strings.TrimSpace(n.Data) != "":
-				hasContent = true
-			case n.Type == html.ElementNode && n.DataAtom == atom.Img:
-				hasContent = true
-				if v, _ := attr(n, "src"); isRelative(v) {
-					imgs.add(v)
-				}
-			case n.Type == html.ElementNode && n.DataAtom == atom.H1 && h1 == "":
-				h1 = textOf(n)
+	var h1 strings.Builder
+	inH1 := false
+	eachToken(clean, func(t html.Token) {
+		switch {
+		case t.Type == html.TextToken:
+			hasContent = hasContent || strings.TrimSpace(t.Data) != ""
+			if inH1 {
+				h1.WriteString(t.Data)
 			}
-		})
-	}
+		case t.DataAtom == atom.Img:
+			hasContent = true
+			for _, a := range t.Attr {
+				if a.Key == "src" && isRelative(a.Val) {
+					imgs.add(a.Val)
+				}
+			}
+		case t.DataAtom == atom.H1: // H1 đầu tiên có chữ
+			inH1 = t.Type == html.StartTagToken && strings.TrimSpace(h1.String()) == ""
+		}
+	})
 	title := fmTitle
 	if title == "" {
-		title = h1
+		title = strings.Join(strings.Fields(h1.String()), " ")
 	}
 
 	uris, missing, dup := imgs.resolve(embed)
@@ -216,4 +236,23 @@ func walk(n *html.Node, fn func(*html.Node)) {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		walk(c, fn)
 	}
+}
+
+const maxHighlight = 256 << 10
+
+// limitHighlight bỏ ngôn ngữ của các code block sau maxHighlight byte: chroma tốn khoảng 4 giây mỗi MB.
+func limitHighlight(doc ast.Node) {
+	left := maxHighlight
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if c, ok := n.(*ast.FencedCodeBlock); ok && entering && c.Info != nil {
+			for i := 0; i < c.Lines().Len() && left >= 0; i++ {
+				s := c.Lines().At(i)
+				left -= s.Len()
+			}
+			if left < 0 {
+				c.Info = nil
+			}
+		}
+		return ast.WalkContinue, nil
+	})
 }

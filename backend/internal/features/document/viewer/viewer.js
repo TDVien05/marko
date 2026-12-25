@@ -70,6 +70,9 @@
   var NEIGHBOUR = 8;
   var GAP = 0.15;
   var MAX_HITS = 50;
+  var INTACT = 64;
+  var MARGIN = 8;
+  var PLACE = 200;
   function similarity(a, b) {
     const unit = (s) => a.length > 200 ? s.match(/\S+/g) ?? [] : Array.from(s);
     let x = unit(a);
@@ -139,6 +142,29 @@
     if (!best || cands.some((c) => (c.end <= best.start || c.start >= best.end) && best.score - c.score < GAP)) return null;
     return { start: best.start, end: best.end };
   }
+  function placeScore(text, start, end, anchor) {
+    const { prefix, suffix } = anchor;
+    const intact = prefix.length >= EDGE && text.startsWith(prefix, start - prefix.length) || suffix.length >= EDGE && text.startsWith(suffix, end);
+    return contextScore(text, start, end, anchor) + (intact ? INTACT : 0);
+  }
+  function editedPlaces(text, anchor) {
+    const { exact, prefix, suffix } = anchor;
+    const pre = prefix.slice(-EDGE);
+    const suf = suffix.slice(0, EDGE);
+    const out = [];
+    let lit = pre;
+    let at = pre ? hits(text, lit) : [0];
+    if (at.length === 0) at = hits(text, lit = prefix);
+    for (const p of at) {
+      const start = p + lit.length;
+      if (text.startsWith(exact, start)) continue;
+      const win = text.slice(start, start + Math.max(PLACE, Math.ceil(exact.length / SIM_BOTH)) + EDGE);
+      const end = suf ? start + win.indexOf(suf) : text.length;
+      if (end < start || end > start + win.length || text.slice(start, end).endsWith(exact)) continue;
+      out.push({ start, end, score: placeScore(text, start, end, anchor) });
+    }
+    return out;
+  }
   function resolveAnchor(text, anchor) {
     const { exact, prefix, suffix } = anchor;
     if (!exact) return null;
@@ -150,20 +176,25 @@
     const found = [];
     for (let i = text.indexOf(exact); i !== -1; i = text.indexOf(exact, i + 1)) found.push(i);
     if (found.length === 0) return fuzzy(text, anchor);
-    let best = -1;
+    let best = -Infinity;
     let bestPos = -1;
-    let tie = false;
+    let second = -Infinity;
     for (const pos of found) {
-      const score = contextScore(text, pos, pos + len, anchor);
+      const score = placeScore(text, pos, pos + len, anchor);
       if (score > best) {
+        second = best;
         best = score;
         bestPos = pos;
-        tie = false;
-      } else if (score === best) {
-        tie = true;
-      }
+      } else second = Math.max(second, score);
     }
-    if (tie) return null;
+    const places = editedPlaces(text, anchor).filter((p) => (p.end > p.start || found.length > 1) && (p.score > best || p.score === best && p.start === start));
+    if (places.length > 0) {
+      const top = Math.max(...places.map((p) => p.score));
+      const tops = places.filter((p) => p.score === top);
+      const place = tops.find((p) => p.start === start) ?? (tops.length === 1 ? tops[0] : null);
+      return place && similarity(exact, text.slice(place.start, place.end)) >= SIM_BOTH ? { start: place.start, end: place.end } : null;
+    }
+    if (best === second || best < INTACT && best - second < MARGIN) return null;
     if (len < OWN && best < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor);
     return { start: bestPos, end: bestPos + len };
   }

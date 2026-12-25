@@ -221,8 +221,10 @@ func (c *Controller) render(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusNotModified)
 		return nil
 	}
-	page, err := c.svc.Render(r.Context(), id)
+	page, err := c.svc.Render(r.Context(), httpx.Actor(r).ID, id)
 	if err != nil {
+		h.Del("ETag") // trình duyệt không được giữ lỗi rồi nhận 304
+		h.Del("Cache-Control")
 		return err
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")

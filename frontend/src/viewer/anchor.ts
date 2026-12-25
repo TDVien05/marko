@@ -73,6 +73,10 @@ const SIM_ONE = 0.8
 const NEIGHBOUR = 8
 const GAP = 0.15
 const MAX_HITS = 50
+// Điểm thêm khi một phía ngữ cảnh còn nguyên, độ chênh tối thiểu khi không phía nào còn nguyên, độ dài chỗ cũ tối đa sau khi sửa.
+const INTACT = 64
+const MARGIN = 8
+const PLACE = 200
 
 /** Độ giống 1 - Levenshtein / max, sau khi cắt phần đầu và cuối chung. Đoạn dài so theo từ. */
 function similarity(a: string, b: string): number {
@@ -154,7 +158,36 @@ function fuzzy(text: string, anchor: Anchor): Pos | null {
   return { start: best.start, end: best.end }
 }
 
-/** Thuật toán SPEC 6.4. Điểm cao nhất bị trùng thì trả null, không đoán. */
+/** contextScore cộng INTACT nếu trọn prefix hoặc trọn suffix còn nguyên: sửa một phía không làm chỗ thật thua bản giống hệt. */
+function placeScore(text: string, start: number, end: number, anchor: Anchor): number {
+  const { prefix, suffix } = anchor
+  const intact =
+    (prefix.length >= EDGE && text.startsWith(prefix, start - prefix.length)) ||
+    (suffix.length >= EDGE && text.startsWith(suffix, end))
+  return contextScore(text, start, end, anchor) + (intact ? INTACT : 0)
+}
+
+/** Các vùng nằm giữa đuôi prefix và đầu suffix mà không còn là exact: đoạn cũ có thể đã được sửa tại đây. */
+function editedPlaces(text: string, anchor: Anchor): (Pos & { score: number })[] {
+  const { exact, prefix, suffix } = anchor
+  const pre = prefix.slice(-EDGE)
+  const suf = suffix.slice(0, EDGE)
+  const out: (Pos & { score: number })[] = []
+  let lit = pre
+  let at = pre ? hits(text, lit) : [0] // không có ngữ cảnh: đoạn nằm sát đầu file, tương tự với suf ở cuối file
+  if (at.length === 0) at = hits(text, (lit = prefix)) // quá nhiều chỗ khớp 16 ký tự: thử trọn prefix
+  for (const p of at) {
+    const start = p + lit.length
+    if (text.startsWith(exact, start)) continue
+    const win = text.slice(start, start + Math.max(PLACE, Math.ceil(exact.length / SIM_BOTH)) + EDGE)
+    const end = suf ? start + win.indexOf(suf) : text.length
+    if (end < start || end > start + win.length || text.slice(start, end).endsWith(exact)) continue
+    out.push({ start, end, score: placeScore(text, start, end, anchor) })
+  }
+  return out
+}
+
+/** Thuật toán SPEC 6.4. Không đủ chắc thì trả null, không đoán. */
 export function resolveAnchor(text: string, anchor: Anchor): Pos | null {
   const { exact, prefix, suffix } = anchor
   if (!exact) return null
@@ -174,21 +207,29 @@ export function resolveAnchor(text: string, anchor: Anchor): Pos | null {
   for (let i = text.indexOf(exact); i !== -1; i = text.indexOf(exact, i + 1)) found.push(i)
   if (found.length === 0) return fuzzy(text, anchor)
   // Bước 3 và 4: chấm điểm, chọn điểm cao nhất nếu duy nhất.
-  let best = -1
+  let best = -Infinity
   let bestPos = -1
-  let tie = false
+  let second = -Infinity
   for (const pos of found) {
-    const score = contextScore(text, pos, pos + len, anchor)
+    const score = placeScore(text, pos, pos + len, anchor)
     if (score > best) {
+      second = best
       best = score
       bestPos = pos
-      tie = false
-    } else if (score === best) {
-      tie = true
-    }
+    } else second = Math.max(second, score)
   }
-  // Bước 5: điểm cao nhất trùng thì orphan.
-  if (tie) return null
+  // Chỗ cũ khớp ngữ cảnh hơn mọi bản còn nguyên văn thì đoạn được góp ý là chỗ đó và đã bị sửa: trả nó hoặc orphan,
+  // không nhảy sang bản giống hệt. Vùng rỗng mà exact chỉ còn một bản thì coi là đoạn được chuyển chỗ.
+  const places = editedPlaces(text, anchor).filter((p) =>
+    (p.end > p.start || found.length > 1) && (p.score > best || (p.score === best && p.start === start)))
+  if (places.length > 0) {
+    const top = Math.max(...places.map((p) => p.score))
+    const tops = places.filter((p) => p.score === top)
+    const place = tops.find((p) => p.start === start) ?? (tops.length === 1 ? tops[0] : null)
+    return place && similarity(exact, text.slice(place.start, place.end)) >= SIM_BOTH ? { start: place.start, end: place.end } : null
+  }
+  // Bước 5: trùng điểm, hoặc không phía ngữ cảnh nào còn nguyên mà điểm sát nhau, thì orphan.
+  if (best === second || (best < INTACT && best - second < MARGIN)) return null
   // exact ngắn cần ngữ cảnh, nếu không thì cụm bị xoá sẽ nhảy sang chỗ khác có cùng chữ.
   if (len < OWN && best < Math.min(EDGE, prefix.length + suffix.length)) return fuzzy(text, anchor)
   return { start: bestPos, end: bestPos + len }

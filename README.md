@@ -82,7 +82,8 @@ docker run -d --name marko -p 8080:8080 \
 
 - Migration chạy tự động khi khởi động.
 - Image chạy bằng user không phải root. Đặt TLS (https) ở reverse proxy phía trước và đặt `APP_ORIGIN` đúng địa chỉ công khai.
-- Tắt server (SIGTERM) sẽ chờ các email đang gửi và xả hết hàng chờ email thông báo (bỏ qua thời gian gộp) rồi mới thoát.
+- Tắt server (SIGTERM) chờ các email đang gửi dở rồi thoát, không xả hàng chờ email thông báo: hàng chờ nằm trong database và bản chạy sau gửi tiếp. Bị giết giữa lúc gửi thì email đến muộn tối đa khoảng 1 phút.
+- Mỗi tài liệu được render trong một tiến trình con của chính binary `/app/marko` (tối đa 3 con cùng lúc, mỗi con tới 1 GB RAM). Nên có ít nhất 2 GB RAM.
 - Hàng chờ email thông báo nằm trong database và dùng cơ chế nhận việc rồi mới gửi, nên hai bản chạy chồng nhau lúc deploy không gửi trùng. Bộ đếm giới hạn tần suất thì vẫn nằm trong bộ nhớ, nên vẫn chỉ chạy một instance.
 
 ### Railway

@@ -16,7 +16,8 @@ backend/                  module "marko"
   internal/features/
     auth/ project/ member/ invitation/ document/ comment/ notification/
       controller.go service.go repository.go model.go
-    document/render/      markdown.go html.go images.go theme.css
+    document/gate.go      hàng đợi và lượt render (mỗi người một lượt, chung cho upload và đọc)
+    document/render/      markdown.go html.go images.go isolate.go theme.css
     document/viewer/      viewer.js (build từ frontend), embed.go
 frontend/
   src/app/                router, providers, layout
@@ -49,7 +50,7 @@ Cookie có `Secure` khi `APP_ORIGIN` là `https`. Redirect URI của Google: `<A
 ## 3. Quy tắc HTTP chung
 
 - JSON camelCase. Thời gian RFC 3339 UTC. Danh sách rỗng là `[]`, không phải `null`.
-- Lỗi: `{"error":{"code":"...","message":"tiếng Việt"}}`. Mã: `INVALID_INPUT` 400, `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `EMAIL_MISMATCH` 403, `ORIGIN_MISMATCH` 403, `NOT_FOUND` 404, `LAST_ADMIN` `FORMAT_MISMATCH` `NAME_REQUIRED` `CONFLICT` 409, `INVITE_GONE` `LOGIN_LINK_GONE` 410, `FILE_TOO_LARGE` 413, `UNSUPPORTED_FILE` 415, `EMPTY_DOCUMENT` 400, `RATE_LIMITED` 429, `INTERNAL` 500.
+- Lỗi: `{"error":{"code":"...","message":"tiếng Việt"}}`. Mã: `INVALID_INPUT` 400, `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `EMAIL_MISMATCH` 403, `ORIGIN_MISMATCH` 403, `NOT_FOUND` 404, `LAST_ADMIN` `FORMAT_MISMATCH` `NAME_REQUIRED` `CONFLICT` 409, `INVITE_GONE` `LOGIN_LINK_GONE` 410, `FILE_TOO_LARGE` 413, `UNSUPPORTED_FILE` 415, `EMPTY_DOCUMENT` 400, `RATE_LIMITED` 429, `INTERNAL` 500. Thêm: `DOCUMENT_TOO_COMPLEX` 400 (render quá hạn, quá bộ nhớ hoặc HTML lồng quá 512 cấp), `BUSY` 503 (hàng render chung đầy quá 20 giây), `CONFLICT` 409 cũng dùng khi thêm ảnh đúng lúc có version mới.
 - ID sai định dạng UUID: 404.
 - `POST`, `PATCH`, `DELETE` phải có header `Origin` bằng `APP_ORIGIN`.
 - Body JSON tối đa 64 KB. Upload tối đa 2 MB nội dung file.
@@ -203,7 +204,7 @@ create table notifications (
   version_id uuid references document_versions on delete cascade,
   kind text not null check (kind in ('mention', 'reply', 'thread', 'version')),
   created_at timestamptz not null default now(), read_at timestamptz,
-  email_done_at timestamptz, email_after timestamptz not null default now(), email_tries smallint not null default 0,
+  email_done_at timestamptz, email_claimed_until timestamptz, email_after timestamptz not null default now(), email_tries smallint not null default 0,
   check (num_nonnulls(comment_id, version_id) = 1), unique (comment_id, user_id)
 );
 ```
@@ -226,7 +227,7 @@ create table notifications (
 - Kiểm tra khi upload: đuôi file, dung lượng, UTF-8 hợp lệ, không có ký tự NUL (PostgreSQL không lưu được), có nội dung. Bỏ BOM, đổi `\r\n` và `\r` thành `\n`, chuẩn hoá NFC.
 - `RELATIVE_IMAGES` đếm số **file khác nhau** còn thiếu. `POST .../versions` không tính ảnh đã có từ version trước là thiếu. `DUPLICATE_IMAGES`: hai đường dẫn khác thư mục cùng tên file, không nhúng ảnh nào trong nhóm.
 - Ảnh khớp theo khoá = tên file cuối, NFC, chữ thường (`imageKey`: cắt từ `?` hoặc `#`, giải mã `%`, `\` thành `/`, `path.Clean`). Ảnh gắn vào version mới nhất; ảnh hiệu lực của version N là bản có `version_number` lớn nhất không vượt N cho mỗi tên.
-- Lỗi của `POST .../images`: 415 `UNSUPPORTED_FILE` (không phải PNG, JPEG, GIF, WebP, xét theo nội dung), 413 `FILE_TOO_LARGE` (ảnh quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB), 400 `INVALID_INPUT` (tài liệu không dùng ảnh tên này, tên trùng thư mục, hoặc quá 50 ảnh), 429 (200 ảnh mỗi giờ mỗi người, khoá `image:<actor>`, tách khỏi giới hạn upload tài liệu). Thêm ảnh khoá theo thứ tự như upload version (`projects.Touch` rồi `LockDoc`) và không đổi version hay `updated_at` của tài liệu.
+- Lỗi của `POST .../images`: 415 `UNSUPPORTED_FILE` (không phải PNG, JPEG, GIF, WebP, xét theo nội dung), 413 `FILE_TOO_LARGE` (ảnh quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB), 400 `INVALID_INPUT` (tài liệu không dùng ảnh tên này, tên trùng thư mục, hoặc quá 50 ảnh), 429 (200 ảnh mỗi giờ mỗi người, khoá `image:<actor>`, tách khỏi giới hạn upload tài liệu). Thêm ảnh render **trước** khi mở transaction (không giữ khoá project lúc render), rồi khoá theo thứ tự như upload version (`projects.Touch` rồi `LockDoc`), kiểm tra số version mới nhất chưa đổi (đổi rồi thì 409 `CONFLICT`, "Tài liệu vừa có version mới. Hãy thử lại.") và không đổi version hay `updated_at` của tài liệu.
 - Tiêu đề dài hơn 200 ký tự thì cắt. Version mới không đổi tiêu đề.
 - ID heading của Markdown: chữ thường, giữ chữ Unicode (tiếng Việt) và số, khoảng trắng thành `-`, trùng thì thêm `-1`, `-2`.
 
@@ -253,10 +254,10 @@ create table notifications (
 ### Gửi email thông báo
 
 - Email gộp theo nhóm `(user_id, document_id)` còn `email_done_at is null`. Nhóm đến hạn khi `max(email_after) <= now() - NOTIFY_DELAY` hoặc `min(email_after) <= now() - 5*NOTIFY_DELAY`.
-- Nhận việc trước, gửi sau: `update ... set email_done_at=now(), email_tries=email_tries+1 where ... and email_done_at is null returning id`, rồi mới gửi. Không giữ transaction lúc gọi SMTP và không gửi trùng, kể cả khi hai bản chạy chồng nhau lúc deploy. Đổi lại, process chết cứng giữa lúc gửi thì mất email của nhóm đó; thông báo trong hộp vẫn còn.
-- Nội dung đọc lại sau khi nhận việc, chỉ lấy dòng chưa đọc, người nhận còn bật email (`memberships.email_enabled`), còn là thành viên và comment chưa xoá; không còn gì thì không gửi. Một mục: email như một comment (tiêu đề, đoạn trích, nội dung, link). Nhiều mục: tiêu đề `N thông báo mới trong "Tài liệu"`, mỗi mục có link riêng, tối đa 20 mục rồi ghi "và N thông báo khác".
-- Gửi lỗi và `email_tries < 5`: trả lại hàng chờ với `email_after = now() + NOTIFY_DELAY * 2^email_tries`. Đủ 5 lần thì bỏ, chỉ ghi log số lượng, không kèm nội dung. Việc trả lại chạy với `context.WithoutCancel`.
-- `Run` gửi mỗi `NOTIFY_DELAY/2` và dọn thông báo cũ lúc khởi động rồi mỗi giờ; chỉ chạy khi `NotifyDelay > 0`. `Flush` (gọi trong `App.Close` khi tắt server) gửi mọi nhóm đang chờ, bỏ qua thời gian chờ, mỗi nhóm thử một lần. Một mutex bao lượt gửi nên `Flush` chờ lượt đang chạy.
+- Nhận việc trước, gửi sau, có thời hạn: dòng chờ gửi là `email_done_at is null and (email_claimed_until is null or email_claimed_until < now())`. `Claim` đặt `email_claimed_until = now() + 1 phút`, `email_tries + 1` và trả về mốc đó (cũng là dấu nhận của lượt gửi); gửi xong `Done` mới đặt `email_done_at`, chỉ với dòng còn mang đúng mốc. Không giữ transaction lúc gọi SMTP và không gửi trùng khi hai bản chạy chồng nhau lúc deploy. Process bị giết giữa lúc gửi thì hết mốc bản khác gửi lại: email đến muộn tối đa khoảng 1 phút, và trùng tối đa một lần (chỉ khi chết sau lúc nhà cung cấp nhận thư, trước lúc ghi database). `RecordComment` upsert đặt lại `email_claimed_until = null`, nên được mention lại lúc đang gửi vẫn có email mới.
+- Hạn 10 giây bao cả đọc nội dung lẫn gửi, ngắn hơn hẳn 1 phút giữ việc. Nội dung đọc lại sau khi nhận việc, chỉ lấy dòng chưa đọc, người nhận còn bật email (`memberships.email_enabled`), còn là thành viên và comment chưa xoá; không còn gì thì không gửi. Một mục: email như một comment (tiêu đề, đoạn trích, nội dung, link). Nhiều mục: tiêu đề `N thông báo mới trong "Tài liệu"`, mỗi mục có link riêng, tối đa 20 mục rồi ghi "và N thông báo khác".
+- Gửi lỗi và `email_tries < 5`: `Release` trả lại hàng chờ (bỏ mốc giữ) với `email_after = now() + NOTIFY_DELAY * 2^email_tries`, chỉ với dòng còn mang đúng mốc. Đủ 5 lần thì bỏ, chỉ ghi log số lượng, không kèm nội dung. Việc trả lại chạy với `context.WithoutCancel`.
+- `Run` gửi mỗi `NOTIFY_DELAY/2` và dọn thông báo cũ lúc khởi động rồi mỗi giờ; chỉ chạy khi `NotifyDelay > 0`. `Close(ctx)` (gọi trong `App.Close` khi tắt server) chỉ chờ lượt đang gửi dở (một mutex bao lượt gửi), **không xả hàng chờ**: hàng chờ nằm trong database, bản chạy sau gửi tiếp, còn xả ngay trước SIGKILL là lúc dễ gửi trùng nhất. Khi `NotifyDelay == 0` (chỉ trong test) thì vẫn xả hết.
 
 ### Thứ tự khoá
 
@@ -265,6 +266,11 @@ Project trước mọi khoá khác. `projects.Touch` là câu lệnh **đầu ti
 ## 6. Render
 
 Response của `/render` luôn có: CSP theo SPEC mục 6.3, `Cache-Control: private, no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, ETag từ version ID và hash của (viewer.js, theme.css, hằng số phiên bản renderer, `APP_ORIGIN`), thêm 8 byte đầu SHA-256 của các cặp (tên, id) ảnh đang dùng nếu có (`"<versionId>-<salt>[-<hash ảnh>]"`). Kiểm tra quyền trước khi trả 304. Lỗi của `/render` là JSON như thường lệ.
+
+- Render chạy trong **tiến trình con** của chính binary (`render/isolate.go`): `init()` thấy `MARKO_RENDER_CHILD=1` thì đọc job gob từ stdin, render, ghi kết quả ra stdout rồi `os.Exit(0)`, nên server, `go run` và binary test đều tự gọi lại được mà không sửa `main.go`. Con chỉ nhận `MARKO_RENDER_CHILD=1` và `GOMAXPROCS=2`, không có `DATABASE_URL` hay khoá API; con hỏi từng ảnh qua `Embed` của cha, tự thoát khi vượt 1 GB hoặc sau 1 phút. `RenderIsolated(ctx, format, content, embed)` là đường duy nhất của code sản phẩm; `Render`/`RenderWith` chạy trong tiến trình chính, chỉ dùng cho test. Con bị giết khi ctx hết hạn hoặc client ngắt; chết bất thường thì chỉ log `format`, số byte và trạng thái thoát.
+- Hạn thời gian: `2 giây + 6 µs/byte` khi upload (`prepare`), gấp đôi cho `/render`, `/warnings` và thêm ảnh. Hết hạn, vượt bộ nhớ hoặc trang ra quá 64 MB: 400 `DOCUMENT_TOO_COMPLEX`; HTML lồng quá 512 cấp (`ErrTooDeep`): 400 cùng mã với message riêng. Response lỗi của `/render` xoá `ETag` và `Cache-Control`; version quá hạn khi mở được nhớ 10 phút (bộ nhớ) để lần sau trả 400 ngay.
+- `document/gate.go`: mỗi người một lượt, cả server một lượt cho upload và hai lượt cho mở tài liệu, chờ tối đa 20 giây (429 `RATE_LIMITED` nếu lượt trước của chính người đó chưa xong, 503 `BUSY` nếu hàng chung đầy). Ngân sách render 2 phút mỗi người mỗi giờ (khoá `render:<actor>`): giữ trước cả hạn rồi trả lại phần chưa dùng. Hàng đợi và ngân sách nằm trong bộ nhớ nên chỉ đúng với một instance.
+- Tô màu code dừng sau 256 KB code cộng dồn trong một tài liệu (phần sau hiện chữ thường). ID heading Markdown trùng không dò lại từ `-1` (nhớ hậu tố cuối), thứ tự ID không đổi. Thẻ void trong SVG và MathML mà có con (`<svg><link>chữ</link></svg>`) thì con được chuyển ra ngay sau thẻ thay vì làm `html.Render` lỗi.
 
 ```html
 <!-- viewer luôn là con đầu tiên của <head>, chạy trước script của tài liệu -->
@@ -290,7 +296,7 @@ offsetsToRange(index, start: number, end: number): Range | null
 
 - `collectText` bỏ text trong `script`, `style`, `noscript`, `template` và `[data-marko-ui]`. Không thêm dấu phân cách giữa các khối.
 - `prefix` và `suffix` không được cắt đôi surrogate pair. JSON của Go sẽ biến nửa ký tự thành `U+FFFD` và làm sai so khớp.
-- `resolveAnchor` theo đúng thuật toán ở SPEC mục 6.4 (gồm tìm gần đúng). Viewer giữ cache kết quả theo anchor và chỉ xoá khi text tài liệu đổi. Các message dưới đây không đổi.
+- `resolveAnchor` theo đúng thuật toán ở SPEC mục 6.4 (gồm tìm gần đúng). Bản nguyên văn được cộng 64 điểm khi trọn `prefix` hoặc `suffix` còn nguyên, và `editedPlaces` tìm chỗ cũ đã bị sửa (giữa 16 ký tự cuối `prefix` và 16 ký tự đầu `suffix`): chỗ đó điểm cao hơn thì trả nó hoặc orphan, không nhảy sang bản giống hệt; trùng điểm hoặc không phía nào còn nguyên mà hơn bản thứ hai dưới 8 điểm thì orphan. Viewer giữ cache kết quả theo anchor và chỉ xoá khi text tài liệu đổi. Các message dưới đây không đổi.
 
 ```ts
 // iframe -> cha

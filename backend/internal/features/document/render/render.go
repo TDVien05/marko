@@ -14,7 +14,7 @@ import (
 )
 
 // RendererVersion tăng khi đổi cách render, để ETag cũ mất hiệu lực.
-const RendererVersion = "1"
+const RendererVersion = "2"
 
 //go:embed theme.css
 var ThemeCSS string

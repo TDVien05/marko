@@ -221,6 +221,8 @@ HTML ----> parse, bỏ base / meta refresh / meta CSP -------+
 - Chỉ lưu file gốc. HTML được tạo khi có request, nên khi vá lỗi sanitizer thì mọi tài liệu cũ được vá theo.
 - Ảnh cục bộ (bảng `document_images`) được nhúng **sau** sanitize: chỉ thẻ `<img>` có ảnh khớp bị viết lại, `src` thành `data:<loại ảnh trong database>;base64,...`, phần còn lại của trang giữ nguyên từng byte. Trong HTML thì `srcset` và `sizes` của ảnh được nhúng bị bỏ. Hai đường dẫn khác thư mục cùng tên file thì không nhúng ảnh nào (`DUPLICATE_IMAGES`). Tổng dữ liệu nhúng tối đa 10 MB mỗi trang, tính theo từng lần xuất hiện; quá thì giữ `src` gốc. Không hỗ trợ `<picture>`, ảnh nền CSS, SVG hay ảnh do script tạo.
 - Response dùng `Cache-Control: private, no-cache` và ETag gồm ID version và phiên bản renderer, thêm hash các ảnh đang dùng nếu có (đổi ảnh thì ETag đổi). Quyền luôn được kiểm tra trước khi trả `304`.
+- Mọi tài liệu được render trong **tiến trình con** của chính binary (`MARKO_RENDER_CHILD=1`), chỉ nhận hai biến môi trường `MARKO_RENDER_CHILD` và `GOMAXPROCS`, không có `DATABASE_URL` hay khoá API. Quá hạn thì bị giết, với bất kỳ mẫu file nào. Hạn là `2 giây + 6 µs mỗi byte` khi upload (2 MB là khoảng 14,6 giây), gấp đôi khi mở tài liệu đã nhận. Con dùng tối đa 1 GB RAM, trang ra quá 64 MB cũng bị từ chối. Quá hạn, quá bộ nhớ hay thẻ HTML lồng quá 512 cấp trả 400 `DOCUMENT_TOO_COMPLEX`; tài liệu đã nhận mà quá hạn thì 10 phút sau đó trả 400 ngay.
+- Hàng đợi render nằm trong bộ nhớ: mỗi người một lượt, cả server một lượt cho upload và hai lượt cho mở tài liệu, chờ tối đa 20 giây (quá thì 429 nếu lượt trước của chính người đó chưa xong, 503 `BUSY` nếu hàng chung đầy). Mỗi người có ngân sách 2 phút render mỗi giờ. Tô màu code dừng sau 256 KB code cộng dồn trong một tài liệu.
 - Khi upload, nội dung được chuẩn hoá Unicode về NFC và xuống dòng về `\n`. Tiếng Việt có hai cách mã hoá dấu, không chuẩn hoá thì việc tìm lại đoạn văn có thể sai. File tải về là bản đã chuẩn hoá.
 
 ### 6.3 Cách ly nội dung
@@ -288,8 +290,9 @@ Trang cha chỉ nhận message có `event.source` đúng là iframe đó và ki�
 **Thuật toán tìm lại đoạn văn**, chạy trong iframe mỗi khi mở tài liệu và mỗi khi script của file HTML làm thay đổi DOM:
 
 1. Nếu văn bản tại `start..end` bằng `exact` và `prefix`, `suffix` đều khớp: dùng vị trí đó.
-2. Tìm mọi vị trí của `exact`. Chấm điểm mỗi vị trí bằng số ký tự liên tiếp khớp với `prefix` (tính ngược từ cuối) cộng với `suffix` (tính từ đầu).
-3. Có đúng một vị trí thì dùng luôn, trừ khi `exact` ngắn hơn 32 ký tự: khi đó điểm ngữ cảnh phải đạt ít nhất `min(16, độ dài prefix + suffix)`, nếu không thì chuyển sang bước 4. Có nhiều vị trí thì chọn vị trí có điểm cao nhất, nếu điểm đó là duy nhất. Điểm cao nhất bị trùng: orphan.
+2. Tìm mọi vị trí của `exact`. Chấm điểm mỗi vị trí bằng số ký tự liên tiếp khớp với `prefix` (tính ngược từ cuối) cộng với `suffix` (tính từ đầu), cộng thêm 64 điểm nếu trọn `prefix` hoặc trọn `suffix` còn nguyên.
+2a. Tìm các vùng nằm giữa 16 ký tự cuối của `prefix` và 16 ký tự đầu của `suffix` mà nội dung không còn là `exact`: đoạn được góp ý có thể đã được sửa ngay tại đó. Vùng nào điểm cao hơn mọi bản nguyên văn (hoặc bằng điểm và đúng vị trí cũ) thì chính là đoạn được góp ý: giống `exact` từ 0,6 thì dùng vùng đó, không thì orphan, không nhảy sang bản giống hệt ở chỗ khác. Vùng rỗng chỉ tính khi còn hơn một bản nguyên văn; còn đúng một bản thì coi là đoạn được chuyển chỗ.
+3. Có đúng một vị trí thì dùng luôn, trừ khi `exact` ngắn hơn 32 ký tự: khi đó điểm ngữ cảnh phải đạt ít nhất `min(16, độ dài prefix + suffix)`, nếu không thì chuyển sang bước 4. Có nhiều vị trí thì chọn vị trí có điểm cao nhất, nếu điểm đó là duy nhất. Điểm cao nhất bị trùng, hoặc không phía nào còn nguyên mà hơn bản thứ hai dưới 8 điểm: orphan.
 4. **Tìm gần đúng** khi không có vị trí nguyên văn. Điểm đầu của đoạn là chỗ ngay sau mọi lần xuất hiện của 16 ký tự cuối của `prefix`, cộng (khi `exact` từ 32 ký tự) chỗ khớp 16 ký tự đầu của `exact`; điểm cuối đối xứng với `suffix` và 16 ký tự cuối của `exact`. Đoạn ở đầu hoặc cuối tài liệu (`prefix` hoặc `suffix` ngắn hơn 16) chỉ nhận khi khớp đúng đầu hoặc cuối văn bản. Mỗi cặp đầu và cuối cho một ứng viên, dài ít nhất 0,6 lần `exact`.
 5. Ứng viên bị loại nếu giống phần **liền sau** `exact` (từ 8 ký tự trở lên) hơn giống chính `exact` (và đối xứng ở phía trước): đoạn đó đã bị xoá, thứ còn lại chỉ là dòng kế bên. Còn lại thì tính độ giống `1 - Levenshtein / độ dài lớn hơn` (theo ký tự với `exact` đến 200 ký tự, theo từ nếu dài hơn); cần ít nhất 0,6 khi cả hai biên có ngữ cảnh, 0,8 khi chỉ một biên.
 6. Chọn ứng viên có điểm (độ giống cộng tỉ lệ khớp ngữ cảnh) cao nhất; nếu có ứng viên không chồng lấn kém dưới 0,15 thì orphan. Thà báo mất vị trí còn hơn gắn comment vào sai chỗ.
@@ -424,6 +427,7 @@ create table notifications (
   created_at    timestamptz not null default now(),
   read_at       timestamptz,
   email_done_at timestamptz,                        -- đã gửi, hoặc quyết định không gửi
+  email_claimed_until timestamptz,                  -- một bản đang gửi giữ dòng đến mốc này (1 phút); hết mốc mà chưa xong thì gửi lại
   email_after   timestamptz not null default now(), -- mốc tính thời gian chờ, lùi lại khi gửi lỗi
   email_tries   smallint not null default 0,
   check (num_nonnulls(comment_id, version_id) = 1),
@@ -507,7 +511,7 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 - **Session:** cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Request thay đổi dữ liệu phải kiểm tra header `Origin`.
 - **IDOR:** mọi truy vấn theo ID phải lần ngược về project và kiểm tra membership. `version_id` và người được mention phải thuộc đúng project.
 - **Comment:** hiển thị dạng văn bản, không render HTML. Link tự động chỉ nhận `http` và `https`.
-- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; ảnh 200/giờ mỗi người; comment 30/phút mỗi người.
+- **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; ảnh 200/giờ mỗi người; thời gian render 2 phút/giờ mỗi người; comment 30/phút mỗi người.
 - **Email:** escape mọi dữ liệu do người dùng nhập, gồm tên project và tên hiển thị.
 - **Rủi ro chấp nhận:** ảnh, font và CSS ngoài khiến máy chủ bên thứ ba thấy IP người đọc. Đặt `Referrer-Policy: no-referrer` trên iframe để không lộ URL tài liệu.
 
@@ -541,7 +545,8 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Sửa comment để thêm mention | Chỉ báo người mới được mention (hộp thông báo và email); nếu người đó đã có thông báo cho comment này thì nó thành chưa đọc |
 | Rời project hoặc comment bị xoá | Thông báo tương ứng biến mất khỏi hộp thông báo, số chưa đọc và email. Được mời lại thì thông báo cũ hiện lại |
 | Hai admin cùng xoá tài khoản | Một người xoá được; người kia nhận lỗi nếu trở thành admin duy nhất của project còn thành viên khác, hoặc nhận yêu cầu xem lại danh sách project bị xoá theo |
-| Tắt server | Hàng chờ email thông báo được gửi hết trước khi thoát |
+| Tắt server | Chờ các email đang gửi dở rồi thoát; hàng chờ email nằm trong database nên bản chạy sau gửi tiếp. Bị giết giữa lúc gửi thì email đến muộn tối đa khoảng 1 phút, trùng tối đa một lần |
+| File nhỏ nhưng làm render quá hạn (bảng quá nhiều cột, nhiều ký hiệu định dạng chưa đóng, HTML lồng quá 512 cấp) | Từ chối bằng 400 `DOCUMENT_TOO_COMPLEX` trong hạn `2 giây + 6 µs/byte`, không ảnh hưởng người khác |
 | Hai ảnh cùng tên file ở khác thư mục (`a/x.png`, `b/x.png`) | Không nhúng ảnh nào, cảnh báo `DUPLICATE_IMAGES`; đổi tên một ảnh rồi upload lại tài liệu |
 | Thay ảnh sau khi đã có version mới hơn | Ảnh gắn vào version mới nhất; version cũ giữ ảnh của nó. Thay ảnh ở version cũ không hỗ trợ |
 | File không có nội dung hiển thị (Markdown rỗng sau sanitize, HTML không có chữ, ảnh hay script) | Từ chối upload và giải thích lý do |

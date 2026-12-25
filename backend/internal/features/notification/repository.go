@@ -56,7 +56,7 @@ func (Repository) RecordComment(ctx context.Context, q db.DBTX, kind Kind, comme
 		where p.user_id is distinct from c.author_id
 		on conflict (comment_id, user_id) do update set
 			kind=excluded.kind, created_at=now(), read_at=null,
-			email_done_at=null, email_after=now(), email_tries=0`,
+			email_done_at=null, email_after=now(), email_tries=0, email_claimed_until=null`,
 		commentID, string(kind), mentions)
 	return err
 }
@@ -121,10 +121,16 @@ func (Repository) Cleanup(ctx context.Context, q db.DBTX) error {
 
 type group struct{ UserID, DocID uuid.UUID }
 
+// leaseTime: bản chạy bị giết giữa chừng thì sau khoảng này bản khác được gửi lại. Phải dài hơn một lượt gửi.
+const leaseTime = time.Minute
+
+// pending là dòng còn email phải gửi và không bản nào đang giữ.
+const pending = ` email_done_at is null and (email_claimed_until is null or email_claimed_until < now()) `
+
 // Groups trả về các nhóm (người nhận, tài liệu) còn email chưa gửi. all=false chỉ lấy nhóm đến hạn:
 // bản mới nhất đã chờ đủ delay, hoặc bản cũ nhất đã chờ đủ 5*delay.
 func (Repository) Groups(ctx context.Context, q db.DBTX, delay time.Duration, all bool) ([]group, error) {
-	sql := `select user_id, document_id from notifications where email_done_at is null group by user_id, document_id`
+	sql := `select user_id, document_id from notifications where` + pending + `group by user_id, document_id`
 	args := []any{}
 	if !all {
 		sql += ` having max(email_after) <= now() - make_interval(secs => $1::float8)
@@ -147,31 +153,40 @@ func (Repository) Groups(ctx context.Context, q db.DBTX, delay time.Duration, al
 	return out, rows.Err()
 }
 
-// Claim nhận việc: dòng nào còn chưa gửi thì đánh dấu xong. Hai bản chạy chồng nhau không nhận trùng.
-func (Repository) Claim(ctx context.Context, q db.DBTX, g group) ([]uuid.UUID, error) {
-	rows, err := q.Query(ctx, `update notifications set email_done_at=now(), email_tries=email_tries+1
-		where user_id=$1 and document_id=$2 and email_done_at is null returning id`, g.UserID, g.DocID)
+// Claim giữ việc đến until; hai bản chạy chồng nhau không nhận trùng. until cũng là dấu nhận của lượt này:
+// Done và Release chỉ đụng dòng còn mang nó, nên không đè lên lượt sau hay lên dòng vừa được RecordComment đặt lại.
+func (Repository) Claim(ctx context.Context, q db.DBTX, g group) (ids []uuid.UUID, until time.Time, err error) {
+	rows, err := q.Query(ctx, `update notifications set email_claimed_until=now() + make_interval(secs => $3::float8), email_tries=email_tries+1
+		where user_id=$1 and document_id=$2 and`+pending+`returning id, email_claimed_until`, g.UserID, g.DocID, leaseTime.Seconds())
 	if err != nil {
-		return nil, err
+		return nil, until, err
 	}
 	defer rows.Close()
-	var out []uuid.UUID
 	for rows.Next() {
 		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &until); err != nil {
+			return nil, until, err
 		}
-		out = append(out, id)
+		ids = append(ids, id)
 	}
-	return out, rows.Err()
+	return ids, until, rows.Err()
 }
 
-// Release trả việc lại hàng chờ sau lỗi gửi, lùi mốc chờ delay*2^tries; dòng đủ 5 lần thì bỏ. Trả về số dòng được trả lại.
-func (Repository) Release(ctx context.Context, q db.DBTX, ids []uuid.UUID, delay time.Duration) (int64, error) {
-	tag, err := q.Exec(ctx, `update notifications set email_done_at=null,
-		email_after=now() + make_interval(secs => $2::float8 * power(2::float8, email_tries::float8))
-		where id = any($1) and email_tries < 5`, ids, delay.Seconds())
-	return tag.RowsAffected(), err
+// Done đánh dấu đã gửi (hoặc không cần gửi).
+func (Repository) Done(ctx context.Context, q db.DBTX, ids []uuid.UUID, until time.Time) error {
+	_, err := q.Exec(ctx, `update notifications set email_done_at=now() where id = any($1) and email_claimed_until=$2`, ids, until)
+	return err
+}
+
+// Release trả việc lại hàng chờ sau lỗi gửi, lùi mốc chờ delay*2^tries; dòng đủ 5 lần thì bỏ. Trả về số dòng bị bỏ.
+func (Repository) Release(ctx context.Context, q db.DBTX, ids []uuid.UUID, until time.Time, delay time.Duration) (gave int64, err error) {
+	err = q.QueryRow(ctx, `with r as (
+		update notifications set email_claimed_until=null,
+			email_done_at=case when email_tries >= 5 then now() end,
+			email_after=now() + make_interval(secs => $3::float8 * power(2::float8, email_tries::float8))
+		where id = any($1) and email_claimed_until=$2 returning email_done_at)
+		select count(email_done_at) from r`, ids, until, delay.Seconds()).Scan(&gave)
+	return gave, err
 }
 
 type mailRow struct {

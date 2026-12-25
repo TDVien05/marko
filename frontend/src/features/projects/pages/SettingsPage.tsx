@@ -23,7 +23,7 @@ export function SettingsPage() {
   return (
     <div className="divide-y [&>*:first-of-type]:pt-0">
       <title>{`Cài đặt | ${project.name} | Marko`}</title>
-      {isAdmin && <GeneralForm key={project.updatedAt} project={project} />}
+      {isAdmin && <GeneralForm key={project.id} project={project} />}
       <NotificationSwitch project={project} />
       <LeaveSection project={project} />
       {isAdmin && <DeleteSection project={project} />}
@@ -31,14 +31,25 @@ export function SettingsPage() {
   )
 }
 
-function GeneralForm({ project }: { project: Project }) {
-  const [name, setName] = useState(project.name)
-  const [description, setDescription] = useState(project.description)
+export function GeneralForm({ project }: { project: Project }) {
+  // null là chưa sửa: ô hiện giá trị mới nhất từ server, chữ đang gõ không bị ghi đè.
+  const [draftName, setName] = useState<string | null>(null)
+  const [draftDesc, setDescription] = useState<string | null>(null)
+  const name = draftName ?? project.name
+  const description = draftDesc ?? project.description
   const update = useUpdateProject(project.id)
   const dirty = name.trim() !== project.name || description !== project.description
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    update.mutate({ name: name.trim(), description }, { onSuccess: () => toast.success("Đã lưu thay đổi") })
+    const sentName = name.trim(), sentDesc = description
+    update.mutate({ name: sentName, description: sentDesc }, {
+      onSuccess: () => {
+        toast.success("Đã lưu thay đổi")
+        // Chữ gõ thêm trong lúc lưu vẫn giữ.
+        setName((v) => (v === null || v.trim() === sentName ? null : v))
+        setDescription((v) => (v === sentDesc ? null : v))
+      },
+    })
   }
   return (
     <Row id="general-h" title="Thông tin project" description="Mọi thành viên đều thấy tên và mô tả này.">

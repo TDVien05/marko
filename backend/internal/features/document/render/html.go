@@ -8,15 +8,19 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
+// voidTags là các thẻ void mà html.Parse vẫn cho có con trong SVG và MathML (thẻ void khác đóng luôn khối đó).
+var voidTags = map[string]bool{"area": true, "base": true, "col": true, "input": true, "keygen": true, "link": true,
+	"param": true, "source": true, "track": true, "wbr": true}
+
 // renderHTML KHÔNG sanitize: chỉ bỏ <base>, <meta http-equiv=refresh> và meta CSP, rồi chèn
 // viewer làm con đầu tiên của <head>. Các nội dung khác (script, style) giữ nguyên.
 func (r *Renderer) renderHTML(src string, embed Embed) (Page, error) {
 	doc, err := html.Parse(strings.NewReader(src))
-	if err != nil {
-		return Page{}, err
+	if err != nil { // đọc từ chuỗi nên lỗi duy nhất là lồng quá 512 cấp
+		return Page{}, ErrTooDeep
 	}
 	var (
-		remove            []*html.Node
+		remove, voids     []*html.Node
 		head              *html.Node
 		title, h1         string
 		hasText, hasMedia bool
@@ -51,6 +55,9 @@ func (r *Renderer) renderHTML(src string, embed Embed) (Page, error) {
 			if a.Key == "style" {
 				ownStyle = true
 			}
+		}
+		if n.Namespace != "" && n.FirstChild != nil && voidTags[n.Data] {
+			voids = append(voids, n)
 		}
 		switch n.DataAtom {
 		case atom.Head:
@@ -101,6 +108,13 @@ func (r *Renderer) renderHTML(src string, embed Embed) (Page, error) {
 			hasMedia = true
 		}
 	})
+	// Trong SVG và MathML, <link>chữ</link> có con thật nhưng html.Render báo lỗi: đưa con ra ngay sau thẻ.
+	for _, n := range voids {
+		for c := n.LastChild; c != nil; c = n.LastChild {
+			n.RemoveChild(c)
+			n.Parent.InsertBefore(c, n.NextSibling)
+		}
+	}
 	for _, n := range remove {
 		n.Parent.RemoveChild(n)
 	}

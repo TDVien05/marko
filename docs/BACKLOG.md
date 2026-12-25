@@ -22,6 +22,12 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Vì sao cần:** người góp ý dài phải gõ lại từ đầu.
 - **Nghiệm thu:** đổi tab, đóng mở khung thread hoặc tải lại trang thì nội dung đang sửa còn nguyên. Lưu hoặc Huỷ thì bản nháp mất. Mở sửa khi không có nháp thì lấy nội dung và mention mới nhất từ server.
 
+### B34. Vài file Markdown nhỏ làm treo server
+- **Trạng thái:** xong, vòng 4.
+- **Hiện tại:** 78 KB toàn `# a` tốn 48 giây CPU (dò số hậu tố từ đầu cho mỗi heading trùng tên). Vài mẫu khác (`*a_ `, `[a](b`, bảng 5.000 cột) cũng tốn 20–60 giây. Render không có hạn thời gian, không giới hạn số lượt song song, và mỗi lần mở tài liệu lại render lại.
+- **Vì sao cần:** ai có email cũng tạo được project và upload, nên một người làm cả nhóm không dùng được Marko. File thật cũng dính: nhật ký có hàng nghìn mục trùng tên.
+- **Nghiệm thu:** 2 MB toàn `# a` đọc được, khoảng 3 giây (đo 2,0–3,2 giây trên máy dev khi rảnh). Các mẫu còn lại xong hoặc bị từ chối bằng lỗi 400 dễ hiểu trong hạn 2 giây + 6 µs mỗi byte (2 MB: 14,6 giây; hạn cứng 2 giây sẽ chặn nhầm file 2 MB bình thường trên máy yếu). 20 upload loại này cùng lúc thì `GET /api/projects` của người khác vẫn dưới 500 ms.
+
 ## P1
 
 ### B03. Báo "Đã gửi lại lời mời" cả khi gửi lỗi
@@ -85,6 +91,30 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 - **Vì sao cần:** hỏng database là mất toàn bộ tài liệu và góp ý. SPEC mục 10 yêu cầu sao lưu hằng ngày, giữ 7 ngày, có thử khôi phục.
 - **Nghiệm thu:** một lệnh sao lưu từ `DATABASE_URL`, giữ 7 bản, và một lệnh khôi phục thử vào database tạm rồi đối chiếu số dòng. Đã chạy thử với database dev.
 
+### B35. Sửa đúng câu được góp ý thì comment nhảy sang mục khác có câu giống hệt
+- **Trạng thái:** xong, vòng 4.
+- **Hiện tại:** còn một chỗ nguyên văn ở nơi khác là lấy chỗ đó, không so với đoạn đã sửa tại chỗ cũ. Hay gặp ở bảng và mục viết theo mẫu.
+- **Vì sao cần:** người góp ý thấy comment nằm ở mục khác với câu vẫn "sai" và tưởng chưa ai sửa. Trái với nguyên tắc "thà báo mất vị trí còn hơn gắn sai chỗ".
+- **Nghiệm thu:** câu lặp ở hai hoặc ba mục, sửa một mục thì comment ở mục đó trỏ đúng đoạn đã sửa hoặc báo mất vị trí. Ô bảng "Xong" đổi thành "Đang làm" khi dòng khác cũng "Xong" cũng vậy. Chèn đoạn ở đầu file vẫn giữ đúng vị trí.
+
+### B36. Tắt server đúng lúc thì mất email thông báo đang chờ
+- **Trạng thái:** xong, vòng 4.
+- **Hiện tại:** lúc tắt, server nhận hết email đang chờ rồi mới gửi. Railway mặc định không chờ, nên bị tắt giữa chừng là mất email.
+- **Vì sao cần:** mỗi lần deploy có thể mất thông báo. Trái nghiệm thu của B10.
+- **Nghiệm thu:** server bị tắt ngay sau khi có comment thì server mới vẫn gửi đúng một email.
+
+### B37. Một số file HTML hợp lệ bị báo lỗi 500
+- **Trạng thái:** xong, vòng 4.
+- **Hiện tại:** SVG có `<link>` hoặc `<source>` chứa chữ, hoặc thẻ lồng sâu hơn 512 cấp, thì upload báo lỗi máy chủ.
+- **Vì sao cần:** người dùng không biết file sai ở đâu và không upload được.
+- **Nghiệm thu:** các file đó đọc được, hoặc bị từ chối với lỗi 400 nói rõ lý do.
+
+### B38. Mất chữ đang gõ khi gửi trả lời hoặc sửa cài đặt project
+- **Trạng thái:** xong, vòng 4.
+- **Hiện tại:** chữ gõ thêm trong lúc trả lời đang gửi bị xoá khi gửi xong. Tên và mô tả project đang gõ bị thay bằng dữ liệu cũ khi có người vừa comment.
+- **Vì sao cần:** người dùng phải gõ lại mà không biết vì sao mất.
+- **Nghiệm thu:** gõ thêm trong lúc gửi không mất chữ (ô soạn khoá lại, hoặc giữ phần mới). Đang sửa cài đặt mà project có hoạt động mới thì chữ đang gõ còn nguyên.
+
 ## P2 (chỉ ghi lại)
 
 | ID | Mục | Lý do để sau |
@@ -103,3 +133,8 @@ Mức ở đây theo ba định nghĩa trên, nên có thể khác cột "Ưu ti
 | B31 | Chạy kiểm tra tự động trên GitHub | Đang chạy bằng tay trước khi merge |
 | B32 | Người bị xoá khỏi project khi đang đọc thấy "Tài liệu đã bị xoá" | Chỉ là câu chữ, quyền vẫn đúng |
 | B33 | Header `List-Unsubscribe` trong email thông báo | Đã tắt được trong cài đặt project |
+| B39 | Chọn "Version N (mới nhất)" trong ô chọn không có tác dụng khi version đó vừa lên | Nút "Tải lại" ngay bên cạnh dùng được |
+| B40 | API lỗi vài giây lúc quay lại tab thì trang đọc hiện trang lỗi | Bấm "Thử lại" là được, bản nháp còn |
+| B41 | Từ chối lời mời trong app | Bỏ qua thì lời mời tự hết hạn sau 7 ngày |
+| B42 | Hạn mức tổng dung lượng ảnh theo người dùng | Đã có giới hạn theo giờ và theo tài liệu |
+| B43 | Thành viên cố ý tạo comment làm việc tìm vị trí chậm khoảng 0,8 giây mỗi comment | Chỉ thành viên được mời làm được, admin xoá được |
