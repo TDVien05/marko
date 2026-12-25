@@ -193,7 +193,7 @@
     const rivals = found.map((pos) => ({ start: pos, end: pos + len, score: placeScore(text, pos, pos + len, anchor), place: false }));
     const moved = found.length === 1 && contextScore(text, found[0], found[0] + len, anchor) < NEIGHBOUR;
     for (const p of editedPlaces(text, anchor)) if (!moved || text.slice(p.start, p.end).trim()) rivals.push(p);
-    const best = rivals.reduce((a, b) => b.score > a.score ? b : a);
+    const best = rivals.reduce((a, b) => b.score > a.score ? b : a, rivals[0]);
     const tops = rivals.filter((r) => r.score === best.score);
     const second = rivals.reduce((m, r) => r.score < best.score ? Math.max(m, r.score) : m, -Infinity);
     const pick = tops.length === 1 ? best : tops.find((r) => r.place && r.start === start);
