@@ -37,6 +37,8 @@ const (
 	latestVersion = math.MaxInt32
 	imagesPerHour = 200
 
+	previewsPerHour = 120
+
 	renderPerHour = 2 * 60 * 1000    // ms render mỗi người mỗi giờ
 	heavyFor      = 10 * time.Minute // nhớ version không render nổi, để lần mở sau trả lỗi ngay
 )
@@ -53,6 +55,7 @@ type Service struct {
 	limiter  *ratelimit.Limiter
 	gate     *gate
 	heavy    sync.Map // version ID -> lúc render bị dừng
+	previews previews
 }
 
 func NewService(pool *pgxpool.Pool, members *member.Service, projects *project.Service, notifier *notification.Service, r *render.Renderer, lim *ratelimit.Limiter) *Service {
@@ -98,7 +101,7 @@ type prepared struct {
 	format   string
 	content  string
 	title    string
-	warnings []render.Warning
+	page     render.Page
 }
 
 // renderPage render trong tiến trình con, xếp hàng theo người dùng. Không gọi khi đang giữ transaction.
@@ -136,7 +139,7 @@ func (s *Service) renderPage(ctx context.Context, actor uuid.UUID, format, conte
 var errTooComplex = httpx.New(400, "DOCUMENT_TOO_COMPLEX", "Tài liệu quá phức tạp nên Marko không hiển thị được, ví dụ bảng quá nhiều cột hoặc quá nhiều ký hiệu định dạng chưa đóng. Hãy chia nhỏ hoặc sửa file.")
 
 // prepare kiểm tra và chuẩn hoá file upload: đuôi, dung lượng, UTF-8, NUL, BOM, xuống dòng, NFC, có nội dung.
-func (s *Service) prepare(ctx context.Context, actor uuid.UUID, filename string, data []byte, embed render.Embed) (*prepared, error) {
+func (s *Service) prepare(ctx context.Context, actor uuid.UUID, filename string, data []byte, edit bool, embed render.Embed) (*prepared, error) {
 	filename = cleanFilename(filename)
 	format := formatOf(filename)
 	if format == "" {
@@ -155,7 +158,11 @@ func (s *Service) prepare(ctx context.Context, actor uuid.UUID, filename string,
 	if strings.TrimSpace(text) == "" {
 		return nil, empty
 	}
-	page, err := s.renderPage(ctx, actor, format, text, true, embed)
+	renderAs := format
+	if edit {
+		renderAs = render.FormatHTMLEdit
+	}
+	page, err := s.renderPage(ctx, actor, renderAs, text, true, embed)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +176,7 @@ func (s *Service) prepare(ctx context.Context, actor uuid.UUID, filename string,
 	if title == "" {
 		title = "Tài liệu không tên"
 	}
-	return &prepared{filename: filename, format: format, content: text, title: title, warnings: page.Warnings}, nil
+	return &prepared{filename: filename, format: format, content: text, title: title, page: page}, nil
 }
 
 func (s *Service) allowUpload(actor uuid.UUID) error {
@@ -193,7 +200,7 @@ func (s *Service) Create(ctx context.Context, actor, pid uuid.UUID, filename str
 	if err := s.allowUpload(actor); err != nil {
 		return UploadResult{}, err
 	}
-	p, err := s.prepare(ctx, actor, filename, data, nil)
+	p, err := s.prepare(ctx, actor, filename, data, false, nil)
 	if err != nil {
 		return UploadResult{}, err
 	}
@@ -212,7 +219,7 @@ func (s *Service) Create(ctx context.Context, actor, pid uuid.UUID, filename str
 		return UploadResult{}, err
 	}
 	d, err := s.repo.GetDoc(ctx, s.pool, docID)
-	return UploadResult{Document: d, Warnings: p.warnings}, err
+	return UploadResult{Document: d, Warnings: p.page.Warnings}, err
 }
 
 // access tìm project của tài liệu rồi kiểm tra quyền; người ngoài nhận 404.
@@ -289,22 +296,26 @@ func (s *Service) Delete(ctx context.Context, actor, docID uuid.UUID) error {
 	})
 }
 
-func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, filename string, data []byte) (VersionResult, error) {
+// AddVersion thêm version mới. base khác nil (lưu từ trình sửa) thì nội dung giống version mới nhất không tạo version
+// (created=false), còn base không phải version mới nhất là xung đột. onSave chạy trong cùng transaction, sau khi khoá
+// tài liệu; same báo nội dung giống version mới nhất.
+func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, base *uuid.UUID, filename string, data []byte,
+	onSave func(tx pgx.Tx, same bool) error) (res VersionResult, created bool, err error) {
 	pid, err := s.access(ctx, actor, docID, true)
 	if err != nil {
-		return VersionResult{}, err
+		return res, false, err
 	}
 	if err := s.allowUpload(actor); err != nil {
-		return VersionResult{}, err
+		return res, false, err
 	}
 	// Ảnh đã có không tính là thiếu khi version mới dùng lại.
 	have, err := s.repo.Images(ctx, s.pool, docID, latestVersion)
 	if err != nil {
-		return VersionResult{}, err
+		return res, false, err
 	}
-	p, err := s.prepare(ctx, actor, filename, data, present(have))
+	p, err := s.prepare(ctx, actor, filename, data, false, present(have))
 	if err != nil {
-		return VersionResult{}, err
+		return res, false, err
 	}
 	vid := uuid.New()
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -320,8 +331,27 @@ func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, filena
 			return httpx.NotFound()
 		}
 		if format != p.format {
-			return httpx.Conflict("FORMAT_MISMATCH", "Version mới phải cùng loại file với tài liệu (Markdown hoặc HTML).")
+			return errFormat
 		}
+		if base != nil {
+			latest, same, err := s.repo.LatestIs(ctx, tx, docID, p.content)
+			if err != nil {
+				return err
+			}
+			if onSave != nil {
+				if err := onSave(tx, same); err != nil {
+					return err
+				}
+			}
+			if same {
+				vid = latest
+				return nil
+			}
+			if latest != *base {
+				return httpx.Conflict("VERSION_CONFLICT", "Tài liệu vừa có version mới do người khác lưu.")
+			}
+		}
+		created = true
 		n, err := s.repo.NextNumber(ctx, tx, docID)
 		if err != nil {
 			return err
@@ -335,10 +365,61 @@ func (s *Service) AddVersion(ctx context.Context, actor, docID uuid.UUID, filena
 		return s.repo.TouchDoc(ctx, tx, docID)
 	})
 	if err != nil {
-		return VersionResult{}, err
+		return res, false, err
 	}
 	v, err := s.repo.GetVersion(ctx, s.pool, vid)
-	return VersionResult{Version: v, Warnings: p.warnings}, err
+	return VersionResult{Version: v, Warnings: p.page.Warnings}, created, err
+}
+
+var errFormat = httpx.Conflict("FORMAT_MISMATCH", "Version mới phải cùng loại file với tài liệu (Markdown hoặc HTML).")
+
+// Preview render nội dung đang sửa như version mới (edit: bản HTML để sửa tại chỗ), giữ kết quả trong bộ nhớ, không ghi gì vào database.
+func (s *Service) Preview(ctx context.Context, actor, docID uuid.UUID, edit bool, filename string, data []byte) (PreviewResult, error) {
+	if _, err := s.access(ctx, actor, docID, true); err != nil {
+		return PreviewResult{}, err
+	}
+	if !s.limiter.Allow("preview:"+actor.String(), 1, previewsPerHour, time.Hour) {
+		return PreviewResult{}, httpx.RateLimited()
+	}
+	d, err := s.repo.GetDoc(ctx, s.pool, docID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PreviewResult{}, httpx.NotFound()
+	} else if err != nil {
+		return PreviewResult{}, err
+	}
+	if f := formatOf(cleanFilename(filename)); f != "" && f != d.Format { // đuôi lạ: để prepare báo lỗi
+		return PreviewResult{}, errFormat
+	}
+	if edit && d.Format != "html" {
+		return PreviewResult{}, httpx.Invalid("Chỉ tài liệu HTML có bản sửa tại chỗ.")
+	}
+	imgs, err := s.repo.Images(ctx, s.pool, docID, latestVersion)
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	embed, embedErr := s.embedder(ctx, docID, imgs)
+	p, err := s.prepare(ctx, actor, filename, data, edit, embed)
+	if *embedErr != nil {
+		return PreviewResult{}, *embedErr
+	}
+	if err != nil {
+		return PreviewResult{}, err
+	}
+	v := &preview{id: uuid.New(), user: actor, doc: docID, html: p.page.HTML, csp: p.page.CSP, at: time.Now()}
+	s.previews.put(v)
+	return PreviewResult{ID: v.id, Warnings: p.page.Warnings}, nil
+}
+
+// PreviewPage trả bản xem trước cho đúng người tạo, khi họ còn là admin.
+func (s *Service) PreviewPage(ctx context.Context, actor, id uuid.UUID) (html, csp string, err error) {
+	p := s.previews.get(id, actor)
+	if p == nil {
+		return "", "", httpx.NotFound()
+	}
+	if _, err := s.access(ctx, actor, p.doc, true); err != nil {
+		return "", "", err
+	}
+	return p.html, p.csp, nil
 }
 
 // versionAccess: version -> tài liệu -> project -> membership.
@@ -401,9 +482,22 @@ func (s *Service) Render(ctx context.Context, actor, vid uuid.UUID) (render.Page
 	if err != nil {
 		return render.Page{}, err
 	}
+	embed, embedErr := s.embedder(ctx, ref.DocID, imgs)
+	page, err := s.renderPage(ctx, actor, ref.Format, content, false, embed)
+	if *embedErr != nil {
+		return render.Page{}, *embedErr
+	}
+	if err == errTooComplex {
+		s.heavy.Store(vid, time.Now())
+	}
+	return page, err
+}
+
+// embedder đọc ảnh từ database để nhúng vào trang. Lỗi đọc nằm ở *error, xem sau khi render xong.
+func (s *Service) embedder(ctx context.Context, docID uuid.UUID, imgs map[string]imageMeta) (render.Embed, *error) {
 	var qerr error
 	total := 0
-	page, err := s.renderPage(ctx, actor, ref.Format, content, false, func(key string) (string, bool) {
+	return func(key string) (string, bool) {
 		m, ok := imgs[key]
 		if !ok {
 			return "", false
@@ -411,21 +505,14 @@ func (s *Service) Render(ctx context.Context, actor, vid uuid.UUID) (render.Page
 		if qerr != nil || total+m.Size > maxImageTotal {
 			return "", true
 		}
-		ct, data, err := s.repo.ImageData(ctx, s.pool, ref.DocID, key, m.Version)
+		ct, data, err := s.repo.ImageData(ctx, s.pool, docID, key, m.Version)
 		if err != nil {
 			qerr = err
 			return "", true
 		}
 		total += len(data)
 		return "data:" + ct + ";base64," + base64.StdEncoding.EncodeToString(data), true
-	})
-	if qerr != nil {
-		return render.Page{}, qerr
-	}
-	if err == errTooComplex {
-		s.heavy.Store(vid, time.Now())
-	}
-	return page, err
+	}, &qerr
 }
 
 // present: embed chỉ hỏi ảnh có hay chưa, không đọc data.

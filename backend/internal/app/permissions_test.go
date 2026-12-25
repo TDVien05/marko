@@ -197,6 +197,16 @@ var endpoints = []endpoint{
 		return http.MethodPost, "/api/documents/" + f.docID.String() + "/threads", newThread(f)
 	}, [4]expect{anon: e401, outsider: e404, member: ok(201), admin: ok(201)}},
 
+	{"POST /api/documents/{id}/preview", func(f *fixture, u *user) (string, string, any) {
+		return http.MethodPost, "/api/documents/" + f.docID.String() + "/preview?mode=view", file{"x.md", []byte("# Nháp")}
+	}, [4]expect{anon: e401, outsider: e404, member: e403, admin: ok(201)}},
+
+	{"POST /api/documents/{id}/threads (đề xuất sửa)", func(f *fixture, u *user) (string, string, any) {
+		body := newThreadBody(uuid.New(), uuid.New(), f.versionID, "", nil)
+		body["suggestion"] = "đoạn mới"
+		return http.MethodPost, "/api/documents/" + f.docID.String() + "/threads", body
+	}, [4]expect{anon: e401, outsider: e404, member: ok(201), admin: ok(201)}},
+
 	{"PATCH /api/threads/{id}", func(f *fixture, u *user) (string, string, any) {
 		return http.MethodPatch, "/api/threads/" + f.threadID.String(), map[string]bool{"resolved": true}
 	}, [4]expect{anon: e401, outsider: e404, member: ok(200), admin: ok(200)}},
@@ -290,6 +300,7 @@ func TestMalformedAndMissingIDs(t *testing.T) {
 		"/api/documents/" + uuid.NewString() + "/threads",
 		"/api/versions/" + uuid.NewString() + "/render",
 		"/api/comments/" + uuid.NewString(),
+		"/api/previews/" + uuid.NewString() + "/render",
 	} {
 		got := e.do(http.MethodGet, path, f.admin, nil)
 		if got.status != 404 || got.code() != "NOT_FOUND" {

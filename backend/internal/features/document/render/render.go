@@ -67,9 +67,12 @@ const cspCommon = "sandbox allow-scripts allow-popups allow-popups-to-escape-san
 
 // CSP trả về Content-Security-Policy của response render theo định dạng.
 func (r *Renderer) CSP(format string) string {
-	if format == "html" {
-		return cspCommon + "; script-src 'unsafe-inline' 'unsafe-eval' https: blob:; worker-src blob:; " +
-			"img-src https: data: blob:; media-src https: data: blob:"
+	media := "img-src https: data: blob:; media-src https: data: blob:"
+	switch format {
+	case FormatHTMLEdit:
+		return cspCommon + "; script-src 'sha256-" + r.scriptHash + "'; " + media
+	case "html":
+		return cspCommon + "; script-src 'unsafe-inline' 'unsafe-eval' https: blob:; worker-src blob:; " + media
 	}
 	return cspCommon + "; script-src 'sha256-" + r.scriptHash + "'; img-src https: data:"
 }
@@ -85,6 +88,8 @@ func (r *Renderer) RenderWith(format, content string, embed Embed) (Page, error)
 		return r.renderMarkdown(content, embed)
 	case "html":
 		return r.renderHTML(content, embed)
+	case FormatHTMLEdit:
+		return r.renderHTMLEdit(content, embed)
 	}
 	return Page{}, fmt.Errorf("format không hỗ trợ: %s", format)
 }

@@ -28,14 +28,14 @@ const (
 
 // RecordComment: một câu insert...select. Người nhận là thành viên hiện tại, khác tác giả comment, thuộc nhóm
 // được mention, hoặc (kind reply) tác giả comment còn sống khác trong thread, hoặc (kind thread) người từng
-// upload version. Ghi lại cùng comment cho cùng người thì đặt lại thành chưa đọc, chưa gửi email.
+// upload version, cộng mọi admin nếu thread là đề xuất sửa. Ghi lại cùng comment cho cùng người thì đặt lại thành chưa đọc, chưa gửi email.
 func (Repository) RecordComment(ctx context.Context, q db.DBTX, kind Kind, commentID uuid.UUID, mentions []uuid.UUID) error {
 	if mentions == nil {
 		mentions = []uuid.UUID{}
 	}
 	_, err := q.Exec(ctx, `
 		with c as (
-			select c.id, c.author_id, c.thread_id, t.document_id, d.project_id
+			select c.id, c.author_id, c.thread_id, t.document_id, d.project_id, t.suggestion
 			from comments c join threads t on t.id=c.thread_id join documents d on d.id=t.document_id
 			where c.id=$1 and c.deleted_at is null
 		), cand as (
@@ -46,6 +46,9 @@ func (Repository) RecordComment(ctx context.Context, q db.DBTX, kind Kind, comme
 			union all
 			select v.uploaded_by, 3 from document_versions v, c
 				where $2::text='thread' and v.document_id=c.document_id and v.uploaded_by is not null
+			union all
+			select a.user_id, 3 from memberships a, c
+				where $2::text='thread' and c.suggestion is not null and a.project_id=c.project_id and a.role='admin'
 		), pick as (
 			select user_id, min(pri) as pri from cand group by user_id
 		)
@@ -62,16 +65,25 @@ func (Repository) RecordComment(ctx context.Context, q db.DBTX, kind Kind, comme
 }
 
 // RecordVersion báo mọi tác giả comment còn sống trong tài liệu (còn là thành viên), trừ người upload.
+// Ai còn thông báo version chưa đọc của tài liệu thì thông báo đó chuyển sang version mới, giữ nguyên trạng thái email:
+// sửa nhiều lần liên tiếp chỉ có một thông báo và tối đa một email cho tới khi đọc.
 func (Repository) RecordVersion(ctx context.Context, q db.DBTX, versionID uuid.UUID) error {
 	_, err := q.Exec(ctx, `
-		insert into notifications (user_id, document_id, version_id, kind)
-		select distinct c.author_id, v.document_id, v.id, 'version'
+		with r as (select distinct c.author_id as user_id, v.document_id, v.id as version_id
 		from document_versions v
 			join documents d on d.id=v.document_id
 			join threads t on t.document_id=v.document_id
 			join comments c on c.thread_id=t.id and c.deleted_at is null and c.author_id is not null
 			join memberships m on m.project_id=d.project_id and m.user_id=c.author_id
-		where v.id=$1 and c.author_id is distinct from v.uploaded_by`, versionID)
+		where v.id=$1 and c.author_id is distinct from v.uploaded_by
+		), moved as (
+			update notifications n set version_id=r.version_id, created_at=now() from r
+			where n.id = (select o.id from notifications o where o.user_id=r.user_id and o.document_id=r.document_id
+				and o.kind='version' and o.read_at is null order by o.created_at desc, o.id desc limit 1)
+			returning n.user_id
+		)
+		insert into notifications (user_id, document_id, version_id, kind)
+		select user_id, document_id, version_id, 'version' from r where user_id not in (select user_id from moved)`, versionID)
 	return err
 }
 
@@ -82,7 +94,8 @@ func (Repository) List(ctx context.Context, q db.DBTX, userID uuid.UUID) (List, 
 		return out, err
 	}
 	rows, err := q.Query(ctx, `select n.id, n.kind, p.id, p.name, d.id, d.title, t.id, v.number, a.id, a.name, a.avatar_url,
-		coalesce(left(c.body, 200), ''), n.created_at, n.read_at is not null`+visibleFrom+
+		coalesce(case when c.body<>'' then left(c.body, 200) when t.suggestion='' then 'Đề xuất xoá đoạn này' else left(t.suggestion, 200) end, ''),
+		n.created_at, n.read_at is not null`+visibleFrom+
 		`where n.user_id=$1 and`+visibleWhere+`order by n.created_at desc, n.id desc limit 50`, userID)
 	if err != nil {
 		return out, err
@@ -201,12 +214,14 @@ type mailRow struct {
 	ActorName   *string
 	Body        string
 	Quote       string
+	Suggestion  *string // chỉ có ở comment mở một đề xuất sửa
 }
 
 // MailRows đọc nội dung email của các dòng đã nhận: bỏ dòng đã đọc, người đã tắt email, comment bị xoá, người đã rời project.
 func (Repository) MailRows(ctx context.Context, q db.DBTX, ids []uuid.UUID) ([]mailRow, error) {
 	rows, err := q.Query(ctx, `select r.email, n.kind, p.id, p.name, d.id, d.title, t.id, v.number, a.name,
-		coalesce(c.body, ''), coalesce(t.anchor->>'exact', '')`+visibleFrom+`join users r on r.id=n.user_id
+		coalesce(c.body, ''), coalesce(t.anchor->>'exact', ''),
+		case when n.kind='thread' or c.body='' then t.suggestion end`+visibleFrom+`join users r on r.id=n.user_id
 		where n.id = any($1) and n.read_at is null and m.email_enabled and`+visibleWhere+`order by n.created_at, n.id`, ids)
 	if err != nil {
 		return nil, err
@@ -216,7 +231,7 @@ func (Repository) MailRows(ctx context.Context, q db.DBTX, ids []uuid.UUID) ([]m
 	for rows.Next() {
 		var r mailRow
 		if err := rows.Scan(&r.Email, &r.Kind, &r.ProjectID, &r.ProjectName, &r.DocID, &r.DocTitle, &r.ThreadID,
-			&r.Version, &r.ActorName, &r.Body, &r.Quote); err != nil {
+			&r.Version, &r.ActorName, &r.Body, &r.Quote, &r.Suggestion); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/text/unicode/norm"
 
 	"marko/internal/features/document"
 	"marko/internal/features/member"
@@ -64,6 +65,24 @@ func validateAnchor(a *Anchor) error {
 	return nil
 }
 
+// cleanSuggestion chuẩn hoá đề xuất như nội dung tài liệu (NFC, xuống dòng \n). Không cắt khoảng trắng: nó thuộc đoạn được thay.
+func cleanSuggestion(s *string, a *Anchor) (*string, error) {
+	if s == nil {
+		return nil, nil
+	}
+	if a == nil {
+		return nil, httpx.Invalid("Đề xuất sửa phải gắn với một đoạn văn.")
+	}
+	v := norm.NFC.String(strings.ReplaceAll(strings.ReplaceAll(*s, "\r\n", "\n"), "\r", "\n"))
+	if utf8.RuneCountInString(v) > 2000 || strings.ContainsRune(v, 0) {
+		return nil, httpx.Invalid("Nội dung đề xuất tối đa 2.000 ký tự.")
+	}
+	if v == a.Exact {
+		return nil, httpx.Invalid("Đề xuất giống hệt đoạn gốc.")
+	}
+	return &v, nil
+}
+
 func dedupe(ids []uuid.UUID) ([]uuid.UUID, error) {
 	if len(ids) > 50 {
 		return nil, httpx.Invalid("Nhắc tối đa 50 người trong một comment.")
@@ -101,7 +120,8 @@ type NewThread struct {
 	CommentID  uuid.UUID   `json:"commentId"`
 	VersionID  uuid.UUID   `json:"versionId"`
 	Anchor     *Anchor     `json:"anchor"`
-	Body       string      `json:"body"`
+	Suggestion *string     `json:"suggestion"`
+	Body       string      `json:"body"` // được để trống khi có suggestion
 	MentionIDs []uuid.UUID `json:"mentionIds"`
 }
 
@@ -117,12 +137,18 @@ func (s *Service) CreateThread(ctx context.Context, actor httpx.Principal, docID
 	if in.ID == uuid.Nil || in.CommentID == uuid.Nil || in.VersionID == uuid.Nil {
 		return t, false, httpx.Invalid("Thiếu ID thread, comment hoặc version.")
 	}
-	body, err := cleanBody(in.Body)
+	if err := validateAnchor(in.Anchor); err != nil {
+		return t, false, err
+	}
+	suggestion, err := cleanSuggestion(in.Suggestion, in.Anchor)
 	if err != nil {
 		return t, false, err
 	}
-	if err := validateAnchor(in.Anchor); err != nil {
-		return t, false, err
+	body := ""
+	if suggestion == nil || strings.TrimSpace(in.Body) != "" {
+		if body, err = cleanBody(in.Body); err != nil {
+			return t, false, err
+		}
 	}
 	mentions, err := dedupe(in.MentionIDs)
 	if err != nil {
@@ -143,7 +169,7 @@ func (s *Service) CreateThread(ctx context.Context, actor httpx.Principal, docID
 		if mentions, err = s.members.FilterMembers(ctx, tx, pid, mentions); err != nil {
 			return err
 		}
-		inserted, err := s.repo.InsertThread(ctx, tx, in.ID, docID, in.VersionID, in.Anchor)
+		inserted, err := s.repo.InsertThread(ctx, tx, in.ID, docID, in.VersionID, in.Anchor, suggestion)
 		if err != nil || !inserted {
 			return err // trùng ID thread: để bên dưới phân biệt gửi lại với xung đột
 		}
@@ -294,6 +320,10 @@ func (s *Service) Resolve(ctx context.Context, actor, threadID uuid.UUID, resolv
 	if !ok {
 		return Thread{}, httpx.NotFound()
 	}
+	return s.thread(ctx, threadID)
+}
+
+func (s *Service) thread(ctx context.Context, threadID uuid.UUID) (Thread, error) {
 	ts, err := s.repo.Threads(ctx, s.pool, byThread, threadID)
 	if err != nil {
 		return Thread{}, err
@@ -302,6 +332,84 @@ func (s *Service) Resolve(ctx context.Context, actor, threadID uuid.UUID, resolv
 		return Thread{}, httpx.NotFound()
 	}
 	return ts[0], nil
+}
+
+// adminThread trả tài liệu của thread; chỉ admin được quyết định đề xuất.
+func (s *Service) adminThread(ctx context.Context, actor, threadID uuid.UUID) (uuid.UUID, error) {
+	docID, _, role, err := s.threadAccess(ctx, actor, threadID)
+	if err == nil && role != member.Admin {
+		err = httpx.Forbidden()
+	}
+	return docID, err
+}
+
+const (
+	accepted = "accepted"
+	rejected = "rejected"
+)
+
+var errDecided = httpx.Conflict("CONFLICT", "Đề xuất này đã được xử lý.")
+
+// lockSuggestion khoá thread rồi trả quyết định hiện có; lỗi nếu thread không phải đề xuất.
+func (s *Service) lockSuggestion(ctx context.Context, tx pgx.Tx, threadID uuid.UUID) (*string, error) {
+	suggestion, decision, found, err := s.repo.LockSuggestion(ctx, tx, threadID)
+	switch {
+	case err != nil:
+		return nil, err
+	case !found:
+		return nil, httpx.NotFound()
+	case suggestion == nil:
+		return nil, httpx.Invalid("Thread này không phải đề xuất sửa.")
+	}
+	return decision, nil
+}
+
+// Accept lưu file đã áp dụng đề xuất thành version mới và đánh dấu thread trong cùng transaction.
+// Gửi lại lần chấp nhận đã thành công (nội dung trùng version mới nhất) thì trả version đó, created=false.
+func (s *Service) Accept(ctx context.Context, actor, threadID uuid.UUID, base *uuid.UUID, filename string, data []byte) (document.VersionResult, bool, error) {
+	docID, err := s.adminThread(ctx, actor, threadID)
+	if err != nil {
+		return document.VersionResult{}, false, err
+	}
+	if base == nil {
+		return document.VersionResult{}, false, httpx.Invalid("Thiếu tham số base.")
+	}
+	return s.docs.AddVersion(ctx, actor, docID, base, filename, data, func(tx pgx.Tx, same bool) error {
+		decision, err := s.lockSuggestion(ctx, tx, threadID)
+		if err != nil {
+			return err
+		}
+		if decision != nil {
+			if *decision == accepted && same {
+				return nil
+			}
+			return errDecided
+		}
+		return s.repo.Decide(ctx, tx, threadID, accepted, actor)
+	})
+}
+
+func (s *Service) Reject(ctx context.Context, actor, threadID uuid.UUID) (Thread, error) {
+	if _, err := s.adminThread(ctx, actor, threadID); err != nil {
+		return Thread{}, err
+	}
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		decision, err := s.lockSuggestion(ctx, tx, threadID)
+		if err != nil {
+			return err
+		}
+		if decision != nil {
+			if *decision == rejected { // gửi lại
+				return nil
+			}
+			return errDecided
+		}
+		return s.repo.Decide(ctx, tx, threadID, rejected, actor)
+	})
+	if err != nil {
+		return Thread{}, err
+	}
+	return s.thread(ctx, threadID)
 }
 
 // commentAccess: comment -> thread -> tài liệu -> project -> membership. Comment đã xoá coi như không tồn tại.
@@ -427,6 +535,14 @@ func (s *Service) Delete(ctx context.Context, actor, commentID uuid.UUID) error 
 		}
 		if live == 0 {
 			return s.repo.DeleteThread(ctx, tx, meta.ThreadID)
+		}
+		// Comment mở thread bị xoá thì nội dung đề xuất cũng bị xoá thật, đề xuất coi như rút lại.
+		if first, _, err := s.repo.FirstComment(ctx, tx, meta.ThreadID); err != nil {
+			return err
+		} else if first == commentID {
+			if err := s.repo.ClearSuggestion(ctx, tx, meta.ThreadID); err != nil {
+				return err
+			}
 		}
 		return s.repo.SoftDelete(ctx, tx, commentID)
 	})

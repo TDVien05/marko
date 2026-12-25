@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"marko/internal/features/document"
 	"marko/internal/platform/httpx"
 )
 
@@ -21,6 +22,8 @@ func (c *Controller) Register(mux *http.ServeMux, auth httpx.Middleware) {
 	mux.Handle("POST /api/documents/{id}/threads", h(c.createThread))
 	mux.Handle("PATCH /api/threads/{id}", h(c.resolve))
 	mux.Handle("POST /api/threads/{id}/comments", h(c.reply))
+	mux.Handle("POST /api/threads/{id}/accept", h(c.accept))
+	mux.Handle("POST /api/threads/{id}/reject", h(c.reject))
 	mux.Handle("PATCH /api/comments/{id}", h(c.edit))
 	mux.Handle("DELETE /api/comments/{id}", h(c.delete))
 }
@@ -91,6 +94,44 @@ func (c *Controller) resolve(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Invalid("Thiếu resolved.")
 	}
 	t, err := c.svc.Resolve(r.Context(), httpx.Actor(r).ID, id, *body.Resolved)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, 200, t)
+	return nil
+}
+
+func (c *Controller) accept(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	actor := httpx.Actor(r).ID
+	if _, err := c.svc.adminThread(r.Context(), actor, id); err != nil { // trước khi đọc body, như upload
+		return err
+	}
+	base, err := document.BaseVersion(r)
+	if err != nil {
+		return err
+	}
+	name, data, err := document.ReadUpload(w, r)
+	if err != nil {
+		return err
+	}
+	out, created, err := c.svc.Accept(r.Context(), actor, id, base, name, data)
+	if err != nil {
+		return err
+	}
+	httpx.JSON(w, status(created), out)
+	return nil
+}
+
+func (c *Controller) reject(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	t, err := c.svc.Reject(r.Context(), httpx.Actor(r).ID, id)
 	if err != nil {
 		return err
 	}

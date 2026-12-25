@@ -15,6 +15,11 @@ var voidTags = map[string]bool{"area": true, "base": true, "col": true, "input":
 // renderHTML KHÔNG sanitize: chỉ bỏ <base>, <meta http-equiv=refresh> và meta CSP, rồi chèn
 // viewer làm con đầu tiên của <head>. Các nội dung khác (script, style) giữ nguyên.
 func (r *Renderer) renderHTML(src string, embed Embed) (Page, error) {
+	return r.renderTree(src, embed, nil)
+}
+
+// renderTree gọi visit (nếu có) trên từng phần tử của cây vừa parse, trước mọi thay đổi khác.
+func (r *Renderer) renderTree(src string, embed Embed, visit func(*html.Node)) (Page, error) {
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil { // đọc từ chuỗi nên lỗi duy nhất là lồng quá 512 cấp
 		return Page{}, ErrTooDeep
@@ -50,6 +55,9 @@ func (r *Renderer) renderHTML(src string, embed Embed) (Page, error) {
 		}
 		if n.Type != html.ElementNode {
 			return
+		}
+		if visit != nil {
+			visit(n)
 		}
 		for _, a := range n.Attr {
 			if a.Key == "style" {

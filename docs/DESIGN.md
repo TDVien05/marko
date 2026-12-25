@@ -54,5 +54,6 @@ Vàng `marker` chỉ dùng cho: đoạn đang đọc hoặc được trích, tab
 ## Trang đọc
 
 - Iframe tài liệu giữ nguyên sandbox, không thêm quyền.
+- Thanh trên (từ `lg`): một hàng, link về project rồi tới tên tài liệu là chữ đậm nhất. Các nút không viền; vạch dọc tách nút của tài liệu với thông báo và tài khoản. Tài khoản chỉ hiện avatar.
 - Cột mục lục rộng 256, cột thread rộng 352.
 - Không đổi id panel, kích thước và nhãn thanh kéo khi chỉnh giao diện.

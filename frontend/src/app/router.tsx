@@ -1,7 +1,8 @@
+import { lazy, Suspense } from "react"
 import { createBrowserRouter, isRouteErrorResponse, useRouteError } from "react-router-dom"
 import { AppShell } from "./AppShell"
 import { RequireAuth } from "./RequireAuth"
-import { ErrorState, NotFoundState } from "@/components/states"
+import { ErrorState, LoadingState, NotFoundState } from "@/components/states"
 import { AccountPage } from "@/features/auth/pages/AccountPage"
 import { LoginPage } from "@/features/auth/pages/LoginPage"
 import { VerifyPage } from "@/features/auth/pages/VerifyPage"
@@ -14,6 +15,9 @@ import { ProjectLayout } from "@/features/projects/components/ProjectLayout"
 import { ProjectsPage } from "@/features/projects/pages/ProjectsPage"
 import { SettingsPage } from "@/features/projects/pages/SettingsPage"
 import { ReaderPage } from "@/features/reader/pages/ReaderPage"
+
+// Trình sửa nặng nên chỉ tải khi mở trang sửa.
+const EditorPage = lazy(() => import("@/features/editor/pages/EditorPage").then((m) => ({ default: m.EditorPage })))
 
 function RouteError() {
   const e = useRouteError()
@@ -39,6 +43,7 @@ export const router = createBrowserRouter([
         element: <RequireAuth />,
         children: [
           { path: "/p/:projectId/d/:docId", element: <ReaderPage /> },
+          { path: "/p/:projectId/d/:docId/edit", element: <Suspense fallback={<div className="p-6"><LoadingState label="Đang mở trình sửa…" /></div>}><EditorPage /></Suspense> },
           {
             element: <AppShell />,
             children: [

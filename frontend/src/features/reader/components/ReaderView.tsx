@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { ArrowLeft, Download, List, MessageSquarePlus, RefreshCw, X } from "lucide-react"
+import { ArrowLeft, Download, List, MessageSquarePlus, Pencil, RefreshCw, X } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -257,7 +257,9 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
 
   const versionSelect = (
     <Select value={String(pin.number)} onValueChange={(v) => onVersionChange(Number(v) === doc.latestVersion ? null : Number(v))}>
-      <SelectTrigger className="w-auto min-w-0 gap-2 border-border bg-card data-[size=default]:h-10 lg:data-[size=default]:h-9" aria-label="Chọn version"><SelectValue>Version {pin.number}</SelectValue></SelectTrigger>
+      <SelectTrigger className="w-auto min-w-0 gap-2 border-border bg-card font-medium data-[size=default]:h-10 lg:border-transparent lg:bg-transparent lg:hover:bg-accent lg:data-[size=default]:h-9" aria-label="Chọn version">
+        <SelectValue>Version {pin.number}{isDesktop && !hasNewVersion && <span className="font-normal text-muted-foreground">{pin.readOnly ? "bản cũ" : "mới nhất"}</span>}</SelectValue>
+      </SelectTrigger>
       <SelectContent>
         {doc.versions.map((v) => (
           <SelectItem key={v.id} value={String(v.number)}>Version {v.number}{v.number === doc.latestVersion ? " (mới nhất)" : ""}</SelectItem>
@@ -266,8 +268,14 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     </Select>
   )
   const download = (
-    <Button asChild variant="outline" className="h-10 lg:h-9">
-      <a href={`/api/versions/${pin.versionId}/download`} download aria-label="Tải về file gốc"><Download aria-hidden /> <span className="hidden lg:inline">Tải về</span></a>
+    <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-10 lg:h-9">
+      <a href={`/api/versions/${pin.versionId}/download`} download aria-label="Tải về file gốc"><Download aria-hidden /> <span className="hidden xl:inline">Tải về</span></a>
+    </Button>
+  )
+
+  const edit = isAdmin && doc.format === "markdown" && !pin.readOnly && !hasNewVersion && (
+    <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-10 lg:h-9">
+      <Link to={`/p/${project.id}/d/${doc.id}/edit`} aria-label="Sửa tài liệu"><Pencil aria-hidden /> <span className="hidden sm:inline">Sửa</span></Link>
     </Button>
   )
 
@@ -292,14 +300,20 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
       <SkipLink><a href="#doc-frame">Tới nội dung tài liệu</a></SkipLink>
       <header className="shrink-0 bg-background">
         <div className="flex min-h-14 items-center gap-2 px-2 sm:px-4">
-          <Button asChild variant="ghost" size="icon" className="size-11 shrink-0 sm:size-9"><Link to={`/p/${project.id}`} aria-label={`Về project ${project.name}`}><ArrowLeft aria-hidden /></Link></Button>
+          <Button asChild variant="ghost" className="size-11 shrink-0 p-0 font-normal text-muted-foreground sm:size-9 lg:w-auto lg:max-w-44 lg:shrink lg:px-2 xl:max-w-64">
+            <Link to={`/p/${project.id}`} aria-label={`Về project ${project.name}`}><ArrowLeft aria-hidden /><span className="hidden truncate lg:inline">{project.name}</span></Link>
+          </Button>
+          <span aria-hidden className="hidden text-muted-foreground/50 lg:inline">/</span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs text-muted-foreground">{project.name}</p>
-            <h1 className="truncate text-sm font-medium sm:text-base">{doc.title}</h1>
+            <p className="truncate text-xs text-muted-foreground lg:hidden">{project.name}</p>
+            <h1 className="truncate text-sm font-semibold sm:text-base">{doc.title}</h1>
           </div>
-          <ButtonGroup className="hidden lg:flex">{versionSelect}{download}</ButtonGroup>
+          <div className="hidden shrink-0 items-center gap-1 lg:flex">
+            {versionSelect}{download}{edit}
+            <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-5" />
+          </div>
           <NotificationBell />
-          <UserMenu />
+          <UserMenu compact />
         </div>
         <Separator />
         {!isDesktop && (
@@ -314,7 +328,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
                 </PopoverContent>
               </Popover>
             )}
-            <ButtonGroup className="min-w-0">{versionSelect}{download}</ButtonGroup>
+            <ButtonGroup className="min-w-0">{versionSelect}{download}{edit}</ButtonGroup>
             <Button variant="outline" className="ml-auto h-10 shrink-0 max-sm:px-3" onClick={() => setSheetOpen(true)}>
               Thread ({openCount})
             </Button>

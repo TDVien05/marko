@@ -100,8 +100,8 @@ export async function inviteApi(ctx: APIRequestContext, projectId: string, email
 }
 
 // Mời một người dùng vào project rồi họ nhận lời mời. Tìm mail theo tên project vì các spec dùng chung hộp thư.
-export async function addMember(projectId: string, who: Who, email: string) {
-  const a = await apiFor("a")
+export async function addMember(projectId: string, who: Who, email: string, admin: Who = "a") {
+  const a = await apiFor(admin)
   await inviteApi(a, projectId, email)
   const { name } = (await (await a.get(`/api/projects/${projectId}`)).json()) as { name: string }
   const token = await waitForLink(email, name, /\/invite\/([A-Za-z0-9_-]+)/)

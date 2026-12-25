@@ -45,6 +45,9 @@ func heading(r mailRow) string {
 		}
 		return actor + " đã tải lên version " + strconv.Itoa(n) + " của " + doc
 	}
+	if r.Suggestion != nil {
+		return actor + " đã đề xuất sửa " + doc
+	}
 	return actor + " đã comment trên " + doc
 }
 
@@ -55,7 +58,15 @@ func item(r mailRow) mail.Item {
 		if r.ActorName != nil {
 			actor = *r.ActorName
 		}
-		it.Body = actor + ":\n" + r.Body
+		body := r.Body
+		if r.Suggestion != nil {
+			change := "Đề xuất xoá đoạn này."
+			if *r.Suggestion != "" {
+				change = "Đề xuất sửa thành: " + *r.Suggestion
+			}
+			body = strings.TrimSpace(change + "\n" + body)
+		}
+		it.Body = actor + ":\n" + body
 	}
 	return it
 }

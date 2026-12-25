@@ -24,7 +24,7 @@ function fail(status: number, text: string): ApiError {
 
 type Opts = { silent401?: boolean }
 
-export async function api<T = void>(method: string, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
+async function request(method: string, path: string, body: unknown, opts: Opts): Promise<string> {
   let res: Response
   try {
     res = await fetch(path, {
@@ -36,14 +36,21 @@ export async function api<T = void>(method: string, path: string, body?: unknown
   } catch {
     throw new ApiError(0, "NETWORK", "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.")
   }
-  if (res.status === 204) return undefined as T
   const text = await res.text()
   if (!res.ok) {
     if (res.status === 401 && !opts.silent401) onUnauthorized()
     throw fail(res.status, text)
   }
+  return text
+}
+
+export async function api<T = void>(method: string, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
+  const text = await request(method, path, body, opts)
   return (text ? JSON.parse(text) : undefined) as T
 }
+
+/** Nội dung thô, dùng cho file tải về. */
+export const getText = (path: string) => request("GET", path, undefined, {})
 
 export const get = <T>(path: string, opts?: Opts) => api<T>("GET", path, undefined, opts)
 export const post = <T = void>(path: string, body?: unknown, opts?: Opts) => api<T>("POST", path, body ?? {}, opts)

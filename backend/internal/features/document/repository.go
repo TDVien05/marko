@@ -144,6 +144,12 @@ func (Repository) NextNumber(ctx context.Context, q db.DBTX, docID uuid.UUID) (i
 	return n, err
 }
 
+// LatestIs trả ID version mới nhất và nội dung của nó có đúng bằng content không.
+func (Repository) LatestIs(ctx context.Context, q db.DBTX, docID uuid.UUID, content string) (id uuid.UUID, same bool, err error) {
+	err = q.QueryRow(ctx, `select id, content=$2 from document_versions where document_id=$1 order by number desc limit 1`, docID, content).Scan(&id, &same)
+	return
+}
+
 func (Repository) TouchDoc(ctx context.Context, q db.DBTX, id uuid.UUID) error {
 	_, err := q.Exec(ctx, `update documents set updated_at=now() where id=$1`, id)
 	return err

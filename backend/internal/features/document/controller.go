@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/google/uuid"
+
 	"marko/internal/platform/httpx"
 )
 
@@ -26,12 +28,14 @@ func (c *Controller) Register(mux *http.ServeMux, auth httpx.Middleware) {
 	mux.Handle("POST /api/documents/{id}/versions", h(c.addVersion))
 	mux.Handle("POST /api/documents/{id}/images", h(c.addImage))
 	mux.Handle("GET /api/documents/{id}/warnings", h(c.warnings))
+	mux.Handle("POST /api/documents/{id}/preview", h(c.preview))
+	mux.Handle("GET /api/previews/{id}/render", h(c.previewPage))
 	mux.Handle("GET /api/versions/{id}/render", h(c.render))
 	mux.Handle("GET /api/versions/{id}/download", h(c.download))
 }
 
-// readUpload đọc part "file" của multipart, giới hạn 2 MB nội dung, không ghi ra đĩa.
-func readUpload(w http.ResponseWriter, r *http.Request) (string, []byte, error) {
+// ReadUpload đọc part "file" của multipart, giới hạn 2 MB nội dung, không ghi ra đĩa.
+func ReadUpload(w http.ResponseWriter, r *http.Request) (string, []byte, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxFileBytes+(256<<10))
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -54,6 +58,19 @@ func readUpload(w http.ResponseWriter, r *http.Request) (string, []byte, error) 
 		}
 		return readPart(part)
 	}
+}
+
+// BaseVersion đọc ?base=<versionId>: version mà người dùng bắt đầu sửa. nil nếu không có.
+func BaseVersion(r *http.Request) (*uuid.UUID, error) {
+	raw := r.URL.Query().Get("base")
+	if raw == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return nil, httpx.Invalid("Tham số base không hợp lệ.")
+	}
+	return &id, nil
 }
 
 func readPart(part *multipart.Part) (string, []byte, error) {
@@ -91,7 +108,7 @@ func (c *Controller) create(w http.ResponseWriter, r *http.Request) error {
 	if err := c.svc.members.RequireAdmin(r.Context(), pid, actor); err != nil {
 		return err
 	}
-	name, data, err := readUpload(w, r)
+	name, data, err := ReadUpload(w, r)
 	if err != nil {
 		return err
 	}
@@ -156,15 +173,67 @@ func (c *Controller) addVersion(w http.ResponseWriter, r *http.Request) error {
 	if _, err := c.svc.access(r.Context(), actor, id, true); err != nil {
 		return err
 	}
-	name, data, err := readUpload(w, r)
+	base, err := BaseVersion(r)
 	if err != nil {
 		return err
 	}
-	out, err := c.svc.AddVersion(r.Context(), actor, id, name, data)
+	name, data, err := ReadUpload(w, r)
+	if err != nil {
+		return err
+	}
+	out, created, err := c.svc.AddVersion(r.Context(), actor, id, base, name, data, nil)
+	if err != nil {
+		return err
+	}
+	status := 201
+	if !created {
+		status = 200
+	}
+	httpx.JSON(w, status, out)
+	return nil
+}
+
+func (c *Controller) preview(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	actor := httpx.Actor(r).ID
+	if _, err := c.svc.access(r.Context(), actor, id, true); err != nil {
+		return err
+	}
+	mode := r.URL.Query().Get("mode")
+	if mode != "view" && mode != "edit" {
+		return httpx.Invalid("Tham số mode phải là view hoặc edit.")
+	}
+	name, data, err := ReadUpload(w, r)
+	if err != nil {
+		return err
+	}
+	out, err := c.svc.Preview(r.Context(), actor, id, mode == "edit", name, data)
 	if err != nil {
 		return err
 	}
 	httpx.JSON(w, 201, out)
+	return nil
+}
+
+func (c *Controller) previewPage(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpx.PathUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	html, csp, err := c.svc.PreviewPage(r.Context(), httpx.Actor(r).ID, id)
+	if err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", csp)
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, html)
 	return nil
 }
 
@@ -177,7 +246,7 @@ func (c *Controller) addImage(w http.ResponseWriter, r *http.Request) error {
 	if _, err := c.svc.access(r.Context(), actor, id, true); err != nil {
 		return err
 	}
-	name, data, err := readUpload(w, r)
+	name, data, err := ReadUpload(w, r)
 	if err != nil {
 		return err
 	}

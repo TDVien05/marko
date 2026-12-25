@@ -34,6 +34,8 @@ type Thread struct {
 	Anchor        *Anchor        `json:"anchor"`
 	ResolvedAt    *time.Time     `json:"resolvedAt"`
 	ResolvedBy    *member.Person `json:"resolvedBy"`
+	Suggestion    *string        `json:"suggestion"` // nội dung thay cho anchor.exact, "" là xoá đoạn; nil: thread thường
+	Decision      *string        `json:"decision"`   // "accepted", "rejected" hoặc nil
 	CreatedAt     time.Time      `json:"createdAt"`
 	Comments      []Comment      `json:"comments"`
 }
