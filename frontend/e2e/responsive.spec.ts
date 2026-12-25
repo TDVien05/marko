@@ -234,6 +234,79 @@ test.describe("bố cục đọc 1440px, cột đổi cỡ được", () => {
   })
 })
 
+test.describe("sidebar project", () => {
+  test("1440px: danh sách project hiện, project đang mở có aria-current", async ({ browser }) => {
+    const { ctx, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, who: "a" })
+    try {
+      await page.goto(`/p/${projectId}/members`)
+      await expect(page.getByRole("heading", { name: /^Thành viên/ })).toBeVisible()
+      const nav = page.getByRole("navigation", { name: "Danh sách project" })
+      await expect(nav).toBeVisible()
+      await expect(nav.locator(`a[href="/p/${projectId}"]`)).toHaveAttribute("aria-current", "true")
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test("375px: danh sách project ẩn", async ({ browser }) => {
+    const { ctx, page } = await openPage(browser, { viewport: { width: 375, height: 812 }, who: "a" })
+    try {
+      await page.goto(`/p/${projectId}`)
+      await expect(page.getByRole("heading", { name: "Tài liệu", exact: true })).toBeVisible()
+      await expect(page.getByRole("navigation", { name: "Danh sách project" })).toBeHidden()
+    } finally {
+      await ctx.close()
+    }
+  })
+})
+
+test.describe("danh sách tài liệu 1440px", () => {
+  test("bấm gần mép phải của hàng mở tài liệu, nút Hành động chỉ mở menu", async ({ browser }) => {
+    const { ctx, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, who: "a" })
+    try {
+      await page.goto(`/p/${projectId}`)
+      await expect(page.getByRole("heading", { name: "Tài liệu", exact: true })).toBeVisible()
+      const row = page.locator("li", { has: page.locator(`a[href="/p/${projectId}/d/${mdId}"]`) })
+
+      await row.getByRole("button", { name: /^Hành động cho/ }).click()
+      await expect(page.getByRole("menu")).toBeVisible()
+      await expect(page).toHaveURL(new RegExp(`/p/${projectId}$`))
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("menu")).toBeHidden()
+
+      // Cách mép phải 5px: nằm trong phần đệm của hàng, ngoài nút Hành động.
+      const box = (await row.boundingBox())!
+      await row.click({ position: { x: box.width - 5, y: box.height / 2 } })
+      await expect(page).toHaveURL(new RegExp(`/p/${projectId}/d/${mdId}$`))
+    } finally {
+      await ctx.close()
+    }
+  })
+})
+
+test.describe("thanh đọc trên điện thoại", () => {
+  for (const width of [375, 320]) {
+    test(`version, tải về và thread nằm cùng một hàng ở ${width}px, không cuộn ngang`, async ({ browser }) => {
+      const { ctx, page } = await openPage(browser, { viewport: { width, height: 812 }, who: "a" })
+      try {
+        await page.goto(`/p/${projectId}/d/${mdId}`)
+        await waitReaderReady(page, QUOTE)
+        const controls = [
+          page.getByRole("combobox", { name: "Chọn version" }),
+          page.getByRole("link", { name: "Tải về file gốc" }),
+          page.getByRole("button", { name: /^Thread \(/ }),
+        ]
+        for (const c of controls) await expect(c).toBeVisible()
+        const tops = await Promise.all(controls.map(async (c) => (await c.boundingBox())!.y))
+        for (const y of tops) expect(Math.abs(y - tops[0]), `vị trí y các nút: ${tops.join(", ")}`).toBeLessThanOrEqual(1)
+        await expectNoHorizontalScroll(page)
+      } finally {
+        await ctx.close()
+      }
+    })
+  }
+})
+
 // Khung thread trên 375px cảm ứng (B01): thao tác trong khung không được làm khung đóng.
 test.describe("khung thread 375px, cảm ứng", () => {
   const MOBILE = { width: 375, height: 812 }

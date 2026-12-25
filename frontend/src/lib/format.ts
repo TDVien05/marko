@@ -1,6 +1,13 @@
 const rtf = new Intl.RelativeTimeFormat("vi", { numeric: "auto" })
 const dtf = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" })
 
+const df = new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium" })
+
+export function formatDate(iso: string): string {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? "" : df.format(d)
+}
+
 export function formatDateTime(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? "" : dtf.format(d)

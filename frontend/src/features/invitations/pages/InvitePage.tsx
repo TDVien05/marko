@@ -24,7 +24,7 @@ export function InvitePage() {
   if (decline.isSuccess) {
     return (
       <AuthLayout title="Đã từ chối lời mời" description="Admin của project sẽ thấy bạn đã từ chối. Nếu đổi ý, hãy nhờ họ gửi lại lời mời.">
-        <Button asChild className="h-11 w-full sm:h-9"><Link to="/">Về trang chủ</Link></Button>
+        <Button asChild className="h-11 w-full"><Link to="/">Về trang chủ</Link></Button>
       </AuthLayout>
     )
   }
@@ -41,7 +41,7 @@ export function InvitePage() {
               ? "Lời mời này đã hết hạn, đã được trả lời hoặc đã bị thu hồi. Hãy liên hệ admin của project để nhận lời mời mới."
               : "Không tìm thấy lời mời này. Hãy kiểm tra lại link trong email."}
           </FieldDescription>
-          <Button asChild className="h-11 w-full sm:h-9"><Link to="/">Về trang chủ</Link></Button>
+          <Button asChild className="h-11 w-full"><Link to="/">Về trang chủ</Link></Button>
         </AuthLayout>
       )
     }
@@ -55,7 +55,7 @@ export function InvitePage() {
     case "login_required":
       return (
         <AuthLayout title="Bạn được mời vào một project" description={`Lời mời gửi tới ${p.email}. Đăng nhập bằng email này để tiếp tục.`}>
-          <Button asChild className="h-11 w-full sm:h-9"><Link to={loginUrl(here, p.email)}>Đăng nhập để tham gia</Link></Button>
+          <Button asChild className="h-11 w-full"><Link to={loginUrl(here, p.email)}>Đăng nhập để tham gia</Link></Button>
         </AuthLayout>
       )
     case "wrong_email":
@@ -65,7 +65,7 @@ export function InvitePage() {
             <MailWarning aria-hidden />
             <AlertDescription><p>Lời mời này gửi tới <strong>{p.maskedEmail}</strong>. Bạn đang đăng nhập bằng tài khoản khác{me.data ? ` (${me.data.email})` : ""}, nên lời mời chưa được nhận. Hãy đổi sang đúng tài khoản để tham gia hoặc từ chối.</p></AlertDescription>
           </Alert>
-          <Button className="h-11 w-full sm:h-9" disabled={logout.isPending}
+          <Button className="h-11 w-full" disabled={logout.isPending}
             onClick={() => logout.mutate(undefined, { onSettled: () => navigate(loginUrl(here), { replace: true }) })}>
             {logout.isPending && <Spinner />} Đổi tài khoản
           </Button>
@@ -81,14 +81,14 @@ export function InvitePage() {
           {decline.isError && (
             <Alert variant="destructive" role="alert"><AlertDescription>{errorMessage(decline.error)}</AlertDescription></Alert>
           )}
-          <Button className="h-11 w-full sm:h-9" disabled={accept.isPending || decline.isPending}
+          <Button className="h-11 w-full" disabled={accept.isPending || decline.isPending}
             onClick={() => accept.mutate(token, {
               onSuccess: (r) => navigate(`/p/${r.projectId}`, { replace: true }),
               onError: (e) => { if (e instanceof ApiError && e.code === "EMAIL_MISMATCH") preview.refetch() },
             })}>
             {accept.isPending && <Spinner />} Tham gia
           </Button>
-          <Button variant="outline" className="h-11 w-full sm:h-9" disabled={accept.isPending || decline.isPending}
+          <Button variant="outline" className="h-11 w-full" disabled={accept.isPending || decline.isPending}
             onClick={() => { accept.reset(); decline.mutate(token) }}>
             {decline.isPending && <Spinner />} Từ chối
           </Button>

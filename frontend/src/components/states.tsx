@@ -6,14 +6,18 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError } from "@/lib/api"
 
-export function LoadingState({ label = "Đang tải…" }: { label?: string }) {
+export function LoadingState({ label = "Đang tải…", children }: { label?: string; children?: ReactNode }) {
   return (
-    <div role="status" aria-live="polite" className="space-y-3 py-4">
+    <div role="status" aria-live="polite" className={children ? undefined : "space-y-3 py-4"}>
       <span className="sr-only">{label}</span>
-      <Skeleton className="h-6 w-1/3" />
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-2/3" />
+      {children ?? (
+        <>
+          <Skeleton className="h-6 w-1/3" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-2/3" />
+        </>
+      )}
     </div>
   )
 }

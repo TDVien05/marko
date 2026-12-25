@@ -1,11 +1,9 @@
 import { Link } from "react-router-dom"
 import { MessageSquare } from "lucide-react"
-import { Hint } from "@/components/Hint"
-import { TextLink } from "@/components/TextLink"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyState, LoadingState, QueryError } from "@/components/states"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useProjectContext } from "@/features/projects/useProjectContext"
-import { formatRelative, formatDateTime } from "@/lib/format"
+import { formatDateTime, formatRelative } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useDocuments } from "../api"
 import { DocRowActions } from "../components/DocRowActions"
@@ -17,52 +15,39 @@ export function DocumentsPage() {
   const q = useDocuments(project.id)
   const empty = q.isSuccess && q.data.length === 0
   return (
-    <div className="space-y-8">
+    <section aria-labelledby="docs-h" className="space-y-4">
       <title>{`Tài liệu | ${project.name} | Marko`}</title>
+      <h2 id="docs-h" className="text-lg font-medium">Tài liệu</h2>
+      {/* Luôn ở đúng vị trí này: đổi nhánh sẽ remount và mất hàng đợi upload. */}
       {isAdmin && <UploadZone projectId={project.id} compact={!empty} />}
-      <section aria-labelledby="docs-h">
-        <h2 id="docs-h" className="mb-2 text-lg font-medium">Tài liệu</h2>
-        {q.isPending ? <LoadingState label="Đang tải tài liệu…" />
-          : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} />
-          : empty ? (
-            <EmptyState title="Chưa có tài liệu nào"
-              description={isAdmin ? "Kéo thả file Markdown hoặc HTML vào khung phía trên để bắt đầu." : "Admin chưa upload tài liệu nào. Khi có, tài liệu sẽ hiện ở đây."} />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tên</TableHead>
-                  <TableHead className="w-24">Thread mở</TableHead>
-                  <TableHead className="hidden md:table-cell">Cập nhật</TableHead>
-                  {isAdmin && <TableHead className="w-12"><span className="sr-only">Hành động</span></TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {q.data.map((d) => (
-                  <TableRow key={d.id}>
-                    <TableCell className="w-full py-3 whitespace-normal md:w-auto">
-                      <TextLink className="font-medium break-words no-underline hover:underline focus-visible:underline"><Link to={`/p/${project.id}/d/${d.id}`}>{d.title}</Link></TextLink>
-                      <p className="mt-1 text-sm text-muted-foreground tabular-nums">
-                        {d.format === "markdown" ? "Markdown" : "HTML"} · Version {d.latestVersion}<span className="md:hidden"> · {formatRelative(d.updatedAt)}</span>
-                      </p>
-                    </TableCell>
-                    <TableCell>
-                      <Hint text="Số thread đang mở"><span className="inline-flex items-center gap-2 tabular-nums">
-                        <MessageSquare className="size-4 text-muted-foreground" aria-hidden /><span className={cn(d.openThreadCount > 0 && "marker font-medium")}>{d.openThreadCount}</span>
-                        <span className="sr-only"> thread đang mở</span>
-                      </span></Hint>
-                    </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">
-                      <Hint text={formatDateTime(d.updatedAt)}><time dateTime={d.updatedAt}>{formatRelative(d.updatedAt)}</time></Hint>
-                      {d.updatedBy ? ` · ${d.updatedBy.name}` : ""}
-                    </TableCell>
-                    {isAdmin && <TableCell><DocRowActions doc={d} /></TableCell>}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-      </section>
-    </div>
+      {q.isPending ? (
+        <LoadingState label="Đang tải tài liệu…">
+          <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 rounded-xl" />)}</div>
+        </LoadingState>
+      ) : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} />
+        : empty ? (isAdmin ? null : <EmptyState title="Chưa có tài liệu nào" description="Admin chưa upload tài liệu nào. Khi có, tài liệu sẽ hiện ở đây." />)
+        : (
+          <ul aria-labelledby="docs-h" className="divide-y overflow-hidden rounded-xl border bg-card">
+            {q.data.map((d) => (
+              <li key={d.id} className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/60 has-[a:active]:bg-accent sm:gap-4 sm:px-5">
+                <span aria-hidden className="hidden size-10 shrink-0 items-center justify-center rounded-md border bg-secondary text-xs font-semibold text-muted-foreground sm:flex">
+                  {d.format === "markdown" ? "MD" : "HTML"}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <Link to={`/p/${project.id}/d/${d.id}`} className="font-medium break-words outline-none after:absolute after:inset-0 focus-visible:after:ring-[3px] focus-visible:after:ring-ring focus-visible:after:ring-inset">{d.title}</Link>
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    <span className="sm:sr-only">{d.format === "markdown" ? "Markdown" : "HTML"} · </span>Version {d.latestVersion} · Cập nhật <time dateTime={d.updatedAt} title={formatDateTime(d.updatedAt)}>{formatRelative(d.updatedAt)}</time>
+                    {d.updatedBy && <span className="max-sm:hidden"> · {d.updatedBy.name}</span>}
+                  </p>
+                </div>
+                <span className={cn("inline-flex shrink-0 items-center gap-1.5 text-sm tabular-nums", d.openThreadCount > 0 ? "font-medium text-foreground" : "text-muted-foreground")}>
+                  <MessageSquare className="size-4" aria-hidden /><span>{d.openThreadCount}<span className="max-sm:sr-only"> thread mở</span></span>
+                </span>
+                {isAdmin && <div className="relative z-10"><DocRowActions doc={d} /></div>}
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
   )
 }

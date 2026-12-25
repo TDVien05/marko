@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { ArrowLeft, Download, MessageSquarePlus, RefreshCw, X } from "lucide-react"
+import { ArrowLeft, Download, List, MessageSquarePlus, RefreshCw, X } from "lucide-react"
 import { toast } from "sonner"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -25,6 +25,7 @@ import { useMediaQuery } from "@/hooks/use-media-query"
 import { ApiError, errorMessage, get } from "@/lib/api"
 import { randomId } from "@/lib/format"
 import { idsToRead } from "@/lib/notifications"
+import { cn } from "@/lib/utils"
 import type { Anchor, DocDetail, Member, Project, ThreadsResponse, User } from "@/lib/types"
 import { DRAFT_ID } from "@/viewer/protocol"
 import { useViewerBridge, type AnchorItem } from "../useViewerBridge"
@@ -256,7 +257,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
 
   const versionSelect = (
     <Select value={String(pin.number)} onValueChange={(v) => onVersionChange(Number(v) === doc.latestVersion ? null : Number(v))}>
-      <SelectTrigger className="h-10 w-auto min-w-28 gap-2 sm:h-9" aria-label="Chọn version"><SelectValue>Version {pin.number}</SelectValue></SelectTrigger>
+      <SelectTrigger className="w-auto min-w-0 gap-2 border-border bg-card data-[size=default]:h-10 lg:data-[size=default]:h-9" aria-label="Chọn version"><SelectValue>Version {pin.number}</SelectValue></SelectTrigger>
       <SelectContent>
         {doc.versions.map((v) => (
           <SelectItem key={v.id} value={String(v.number)}>Version {v.number}{v.number === doc.latestVersion ? " (mới nhất)" : ""}</SelectItem>
@@ -265,7 +266,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     </Select>
   )
   const download = (
-    <Button asChild variant="outline" className="h-10 sm:h-9">
+    <Button asChild variant="outline" className="h-10 lg:h-9">
       <a href={`/api/versions/${pin.versionId}/download`} download aria-label="Tải về file gốc"><Download aria-hidden /> <span className="hidden lg:inline">Tải về</span></a>
     </Button>
   )
@@ -302,10 +303,10 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
         </div>
         <Separator />
         {!isDesktop && (
-          <div className="flex flex-wrap items-center gap-2 px-2 py-1.5">
+          <div className="flex items-center gap-2 px-2 py-1.5">
             {showToc && (
               <Popover open={tocOpen} onOpenChange={setTocOpen}>
-                <PopoverTrigger asChild><Button variant="outline" className="h-10">Mục lục</Button></PopoverTrigger>
+                <PopoverTrigger asChild><Button variant="outline" className="h-10 max-sm:px-3"><List aria-hidden /><span className="max-sm:sr-only">Mục lục</span></Button></PopoverTrigger>
                 <PopoverContent align="start" className="w-[min(92vw,22rem)] p-0">
                   <ScrollArea className="[&_[data-slot=scroll-area-viewport]]:max-h-[70dvh] [&_[data-slot=scroll-area-viewport]>div]:block!">
                     <Toc className="p-2" headings={bridge.headings} activeId={bridge.activeHeading} onJump={(id) => { bridge.scrollToHeading(id); setTocOpen(false) }} />
@@ -313,8 +314,8 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
                 </PopoverContent>
               </Popover>
             )}
-            <ButtonGroup>{versionSelect}{download}</ButtonGroup>
-            <Button variant="outline" className="ml-auto h-10" onClick={() => setSheetOpen(true)}>
+            <ButtonGroup className="min-w-0">{versionSelect}{download}</ButtonGroup>
+            <Button variant="outline" className="ml-auto h-10 shrink-0 max-sm:px-3" onClick={() => setSheetOpen(true)}>
               Thread ({openCount})
             </Button>
           </div>
@@ -339,41 +340,28 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
 
         <ResizablePanel id="doc" minSize={320}>
           <section aria-label="Tài liệu" className="flex h-full min-h-0 min-w-0 flex-col">
-            <div className="space-y-2 empty:hidden" aria-live="polite">
+            <div className="empty:hidden" aria-live="polite">
               {pin.readOnly && (
-                <Alert className="rounded-none border-x-0 border-t-0">
-                  <AlertTitle className="line-clamp-none">Bạn đang xem version {pin.number}, không phải bản mới nhất.</AlertTitle>
-                  <AlertDescription>Chỉ đọc, không thêm comment được.</AlertDescription>
-                  <div className="col-start-2 mt-1"><Button variant="link" className="h-auto min-h-11 p-0 lg:min-h-0" onClick={() => onVersionChange(null)}>Xem version mới nhất</Button></div>
-                </Alert>
+                <Notice title={`Bạn đang xem version ${pin.number}, không phải bản mới nhất.`}
+                  action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => onVersionChange(null)}>Xem version mới nhất</Button>}>
+                  Chỉ đọc, không thêm comment được.
+                </Notice>
               )}
               {hasNewVersion && (
-                <Alert className="rounded-none border-x-0 border-t-0">
-                  <RefreshCw aria-hidden />
-                  <AlertTitle className="line-clamp-none">Có version mới</AlertTitle>
-                  <AlertDescription>Version {latestNumber}. Bạn vẫn đang xem version {pin.number}.</AlertDescription>
-                  <div className="col-start-2 mt-1"><Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => void onReload()}>Tải lại</Button></div>
-                </Alert>
+                <Notice icon={<RefreshCw aria-hidden />} title="Có version mới"
+                  action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => void onReload()}>Tải lại</Button>}>
+                  Version {latestNumber}. Bạn vẫn đang xem version {pin.number}.
+                </Notice>
               )}
-              {missing && (
-                <Alert variant="destructive" role="alert" className="rounded-none border-x-0 border-t-0">
-                  {missing.reason === "gone"
-                    ? <>
-                        <AlertTitle className="line-clamp-none">Không tìm thấy thread này.</AlertTitle>
-                        <AlertDescription>Có thể thread đã bị xoá hoặc link bị sai.</AlertDescription>
-                      </>
-                    : <>
-                        <AlertTitle className="line-clamp-none">Thread này thuộc version {missing.versionNumber}, không hiện ở version {pin.number}.</AlertTitle>
-                        <div className="col-start-2 mt-1"><Button variant="link" className="h-auto min-h-11 p-0 lg:min-h-0" onClick={() => onVersionChange(missing.versionNumber ?? null)}>Mở version {missing.versionNumber}</Button></div>
-                      </>}
-                </Alert>
-              )}
+              {missing && (missing.reason === "gone"
+                ? <Notice variant="destructive" role="alert" title="Không tìm thấy thread này.">Có thể thread đã bị xoá hoặc link bị sai.</Notice>
+                : <Notice variant="destructive" role="alert" title={`Thread này thuộc version ${missing.versionNumber}, không hiện ở version ${pin.number}.`}
+                    action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => onVersionChange(missing.versionNumber ?? null)}>Mở version {missing.versionNumber}</Button>} />)}
               {threadsQ.isError && threadsQ.data && (
-                <Alert role="status" className="rounded-none border-x-0 border-t-0">
-                  <AlertTitle className="line-clamp-none">Chưa cập nhật được thread mới.</AlertTitle>
-                  <AlertDescription>Marko sẽ thử lại.</AlertDescription>
-                  <div className="col-start-2 mt-1"><Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => threadsQ.refetch()}>Thử lại</Button></div>
-                </Alert>
+                <Notice role="status" title="Chưa cập nhật được thread mới."
+                  action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => threadsQ.refetch()}>Thử lại</Button>}>
+                  Marko sẽ thử lại.
+                </Notice>
               )}
             </div>
             <div className="relative min-h-0 flex-1">
@@ -443,3 +431,15 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
   )
 }
 
+function Notice({ icon, title, children, action, className, ...alertProps }: { icon?: React.ReactNode; title: string; action?: React.ReactNode } & React.ComponentProps<typeof Alert>) {
+  return (
+    <Alert className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-none border-x-0 border-t-0 py-2 [&>svg]:translate-y-0", className)} {...alertProps}>
+      {icon}
+      <div className="min-w-0 flex-1 basis-60">
+        <AlertTitle className="line-clamp-none">{title}</AlertTitle>
+        {children && <AlertDescription>{children}</AlertDescription>}
+      </div>
+      {action && <div className="ml-auto shrink-0">{action}</div>}
+    </Alert>
+  )
+}
