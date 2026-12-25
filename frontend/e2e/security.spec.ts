@@ -137,7 +137,7 @@ test.describe.serial("cách ly và message giả", () => {
 
     // Selection giả đã được trang cha nhận: nút Comment hiện ra (bằng chứng message không bị bỏ qua).
     await expect(page.getByRole("button", { name: "Comment", exact: true })).toBeVisible()
-    await expect(page.getByRole("tab", { name: /Đang mở \(0\)/ })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Thread (0)" })).toBeVisible()
 
     expectNoWrites(requests, page)
     const apiA = await apiFor("a")

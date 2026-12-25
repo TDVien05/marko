@@ -135,6 +135,8 @@ test.describe("luồng chính", () => {
     const threadId = await threadIdOf(pageB, MARKER)
 
     // A (đã mở trang từ trước, không tải lại) thấy comment trong 15 giây, đúng đoạn đã bôi đen.
+    // Tài liệu lúc mở chưa có thread nên cột đang ẩn; số trên nút tự tăng khi có comment mới.
+    await pageA.getByRole("button", { name: "Thread (1)" }).click({ timeout: 15_000 })
     await expect(threadWith(pageA, MARKER)).toBeVisible({ timeout: 15_000 })
     await expect(threadWith(pageA, MARKER).getByText(QUOTE, { exact: true })).toBeVisible()
 

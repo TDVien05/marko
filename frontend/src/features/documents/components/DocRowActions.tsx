@@ -18,7 +18,8 @@ import { AddImagesButton, UploadWarnings } from "./UploadWarnings"
 
 type Which = null | "rename" | "version" | "images" | "delete"
 
-export function DocRowActions({ doc, canDelete = true, onImagesChanged }: { doc: Doc; canDelete?: boolean; onImagesChanged?: () => void }) {
+/** children: mục thêm vào đầu menu. */
+export function DocRowActions({ doc, canDelete = true, onImagesChanged, children }: { doc: Doc; canDelete?: boolean; onImagesChanged?: () => void; children?: React.ReactNode }) {
   const [which, setWhich] = useState<Which>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const restore = (e: Event) => { e.preventDefault(); trigger.current?.focus() }
@@ -30,6 +31,7 @@ export function DocRowActions({ doc, canDelete = true, onImagesChanged }: { doc:
           <Button ref={trigger} variant="ghost" size="icon" className="size-11 sm:size-9" aria-label={`Hành động cho ${doc.title}`}><MoreHorizontal aria-hidden /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {children}
           <DropdownMenuItem onSelect={() => setWhich("rename")}><Pencil aria-hidden /> Đổi tên</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setWhich("version")}><FilePlus2 aria-hidden /> Upload version mới</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setWhich("images")}><ImagePlus aria-hidden /> Thêm ảnh</DropdownMenuItem>

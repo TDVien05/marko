@@ -45,7 +45,7 @@ async function openHtml(page: Page, id: string) {
   await expect(block(page, "Đoạn cuối.")).toHaveAttribute("contenteditable", "true")
 }
 async function openPreview(page: Page) {
-  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("button", { name: /^Hành động cho (?!comment)/ }).click()
   await page.getByRole("menuitem", { name: "Xem trước bản chưa lưu" }).click()
 }
 /** Trang đọc báo không sửa trực tiếp được: tự về Xem kèm lý do, người dùng chọn Chỉnh sửa để xem mã nguồn. */
@@ -263,12 +263,12 @@ test("sửa mã nguồn rồi quay lại: phần khác giữ nguyên từng byte
   const id = await upload()
   await openHtml(page, id)
   await typeAtEnd(page, "Đoạn cuối.", " Một")
-  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("button", { name: /^Hành động cho (?!comment)/ }).click()
   await page.getByRole("menuitem", { name: "Sửa mã nguồn" }).click()
   const source = page.getByRole("textbox", { name: "Mã nguồn HTML" })
   await expect(source).toHaveValue(SOURCE.replace(P, "<p>Đoạn cuối. Một</p>"))
   await source.fill((await source.inputValue()).replace("Đoạn cuối. Một", "Đoạn cuối. Hai"))
-  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("button", { name: /^Hành động cho (?!comment)/ }).click()
   await page.getByRole("menuitem", { name: "Soạn thảo trực quan" }).click()
   await expect(block(page, "Đoạn cuối. Hai")).toBeVisible()
   await saveButton(page).click()

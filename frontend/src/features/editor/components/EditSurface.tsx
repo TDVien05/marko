@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react"
 import { createPortal, flushSync } from "react-dom"
 import { useBlocker } from "react-router-dom"
-import { Eye, FileCode, MoreHorizontal, PencilLine, Trash2, X } from "lucide-react"
+import { Eye, FileCode, PencilLine, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { LoadingState, QueryError } from "@/components/states"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { uploadVersion, useInvalidateDocs } from "@/features/documents/api"
@@ -39,6 +39,9 @@ export type EditProps = SurfaceProps & {
   lostRole: boolean
   /** Ô ở header của trang đọc, nơi vẽ nút Lưu. */
   slot: HTMLElement | null
+  /** Ô của menu tài liệu; `actions` vẽ menu đó kèm các mục của trình sửa, để cả trang chỉ có một menu "…". */
+  menuSlot: HTMLElement | null
+  actions: (items: React.ReactNode) => React.ReactNode
   /** Ghi bản nháp ngay. ReaderView gọi trước khi remount, vì remount không đi qua blocker. */
   flushRef: MutableRefObject<(() => boolean) | null>
   refetchDoc: () => Promise<DocDetail>
@@ -90,7 +93,7 @@ export function EditSurface(props: EditProps) {
 }
 
 function Editing({ start, savedText, images, ...p }: EditProps & { start: Start; savedText: string; images: Record<string, string> }) {
-  const { doc, me, latestNumber, active, auto, lostRole, slot, flushRef, refetchDoc, onDirty, onUnavailable, onSaved, onRestart, onToView, anchors, activeId, onThreadClick, onThreadHidden, onShortcut, onSurface } = p
+  const { doc, me, latestNumber, active, auto, lostRole, slot, menuSlot, actions, flushRef, refetchDoc, onDirty, onUnavailable, onSaved, onRestart, onToView, anchors, activeId, onThreadClick, onThreadHidden, onShortcut, onSurface } = p
   const invalidate = useInvalidateDocs(doc.projectId)
   const isHtml = doc.format === "html"
   const readerUrl = `/p/${doc.projectId}/d/${doc.id}`
@@ -313,24 +316,15 @@ function Editing({ start, savedText, images, ...p }: EditProps & { start: Start;
   }), [l, positionsOfSaved, preview, rendered, mode.kind])
   useEffect(() => { if (active) onSurface(surface) }, [active, surface, onSurface])
 
-  const moreMenu = (
-    <div className="flex shrink-0 items-center gap-1">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label="Thêm tuỳ chọn" disabled={!!busy}><MoreHorizontal aria-hidden /></Button></DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => void showPreview()}><Eye aria-hidden /> Xem trước bản chưa lưu</DropdownMenuItem>
-          <DropdownMenuItem onSelect={switchMode}>
-            {mode.kind !== "source" ? <FileCode aria-hidden /> : <PencilLine aria-hidden />} {mode.kind !== "source" ? "Sửa mã nguồn" : "Soạn thảo trực quan"}
-          </DropdownMenuItem>
-          {(dirty || restored) && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={() => setDialog({ kind: "restart" })}><Trash2 aria-hidden /> Bỏ thay đổi chưa lưu</DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+  const menuItems = (
+    <>
+      <DropdownMenuItem disabled={!!busy} onSelect={() => void showPreview()}><Eye aria-hidden /> Xem trước bản chưa lưu</DropdownMenuItem>
+      <DropdownMenuItem disabled={!!busy} onSelect={switchMode}>
+        {mode.kind !== "source" ? <FileCode aria-hidden /> : <PencilLine aria-hidden />} {mode.kind !== "source" ? "Sửa mã nguồn" : "Soạn thảo trực quan"}
+      </DropdownMenuItem>
+      {(dirty || restored) && <DropdownMenuItem disabled={!!busy} variant="destructive" onSelect={() => setDialog({ kind: "restart" })}><Trash2 aria-hidden /> Bỏ thay đổi chưa lưu</DropdownMenuItem>}
+      <DropdownMenuSeparator />
+    </>
   )
 
   const links = { anchors, activeId, onThreadClick, onThreadHidden, onShortcut, onLive: setLive }
@@ -341,10 +335,11 @@ function Editing({ start, savedText, images, ...p }: EditProps & { start: Start;
       {slot && active && createPortal(
         <>
           <span role="status" className={draftNote?.ok === false ? "text-xs text-destructive max-md:sr-only" : "truncate text-xs text-muted-foreground max-md:sr-only"}>{draftNote?.text}</span>
-          <Button ref={saveButton} type="button" className="h-11 shrink-0 sm:h-9" disabled={!dirty || !!busy || lostRole} onClick={() => void save()}>
+          <Button ref={saveButton} type="button" variant={dirty ? "default" : "ghost"} className="h-11 shrink-0 sm:h-9" disabled={!dirty || !!busy || lostRole} onClick={() => void save()}>
             {busy === "save" && <Spinner aria-hidden />} Lưu
           </Button>
         </>, slot)}
+      {menuSlot && active && createPortal(actions(menuItems), menuSlot)}
 
       <div className="shrink-0 empty:hidden">
         {error && <Bar role="alert" variant="destructive" title={error} action={<Button type="button" size="icon-sm" variant="ghost" aria-label="Đóng thông báo lỗi" onClick={() => setError(null)}><X aria-hidden /></Button>}>Nội dung bạn viết vẫn còn nguyên.</Bar>}
@@ -374,13 +369,13 @@ function Editing({ start, savedText, images, ...p }: EditProps & { start: Start;
       <div className="flex min-h-0 flex-1 flex-col">
         {preview && <PreviewFrame key={preview.id} id={preview.id} onGone={onPreviewGone} />}
         <div hidden={!!preview} className="min-h-0 flex-1">
-          {mode.kind === "visual" ? <VisualEditor ref={handle} opened={mode.opened} images={images} disabled={busy === "save"} onChange={onChange} more={moreMenu} {...links} />
+          {mode.kind === "visual" ? <VisualEditor ref={handle} opened={mode.opened} images={images} disabled={busy === "save"} onChange={onChange} {...links} />
             : mode.kind === "html" ? (
-              <HtmlEditor ref={handle} docId={doc.id} text={mode.text} fileOf={fileOf} disabled={busy === "save"} onChange={onChange} onSaveKey={onSaveKey} more={moreMenu} {...links}
+              <HtmlEditor ref={handle} docId={doc.id} text={mode.text} fileOf={fileOf} disabled={busy === "save"} onChange={onChange} onSaveKey={onSaveKey} {...links}
                 onFail={(text, reason) => { setMode({ kind: "source", text, forced: reason }); unavailable(reason) }} />
             ) : (
               <div className="flex h-full flex-col">
-                <div className="flex shrink-0 items-center justify-between border-b px-4 py-1"><span className="text-sm text-muted-foreground">{sourceLabel}</span>{moreMenu}</div>
+                <div className="flex h-10 shrink-0 items-center border-b px-4 text-sm text-muted-foreground">{sourceLabel}</div>
                 <Textarea ref={source} id="doc-editor" aria-label={sourceLabel} defaultValue={mode.text} readOnly={busy === "save"} onChange={onChange} spellCheck={false}
                   className="field-sizing-fixed min-h-0 flex-1 resize-none rounded-none border-0 bg-white p-4 font-mono text-base leading-relaxed shadow-none sm:text-sm" />
               </div>

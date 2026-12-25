@@ -51,8 +51,8 @@ function headingsOf(doc: PMNode): { list: HeadingInfo[]; at: number[] } {
   return { list, at }
 }
 
-export function VisualEditor({ opened, images, disabled, onChange, ref, more, anchors, activeId, onThreadClick, onLive }: {
-  opened: OpenedDoc; images: Record<string, string>; disabled: boolean; onChange: () => void; ref: Ref<Surface>; more: React.ReactNode
+export function VisualEditor({ opened, images, disabled, onChange, ref, anchors, activeId, onThreadClick, onLive }: {
+  opened: OpenedDoc; images: Record<string, string>; disabled: boolean; onChange: () => void; ref: Ref<Surface>
 } & Pick<EditorLinks, "anchors" | "activeId" | "onThreadClick" | "onLive">) {
   const click = useRef(onThreadClick)
   useEffect(() => { click.current = onThreadClick })
@@ -78,6 +78,7 @@ export function VisualEditor({ opened, images, disabled, onChange, ref, more, an
   // Khối không đổi được nhận ra bằng cách so với tài liệu lúc mở, trước mọi thay đổi.
   const [original] = useState(() => editor.state.doc)
   const [headings, setHeadings] = useState<HeadingInfo[]>(() => headingsOf(editor.state.doc).list)
+  const [activeHeading, setActiveHeading] = useState<string | null>(null)
   const [selection, setSelection] = useState<Rect | null>(null)
 
   // Vùng chọn tính theo khung cuộn, như iframe ở trang đọc.
@@ -93,12 +94,21 @@ export function VisualEditor({ opened, images, disabled, onChange, ref, more, an
       }
       setSelection((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next))
     }
+    // Mục đang đọc: tiêu đề cuối cùng đã lên tới gần mép trên của khung.
+    const syncHeading = () => {
+      const top = scroller.current?.getBoundingClientRect().top
+      if (top === undefined) return
+      const i = headingsOf(editor.state.doc).at.findLastIndex((pos) => editor.view.coordsAtPos(pos + 1).top <= top + 80)
+      setActiveHeading(i < 0 ? null : String(i))
+    }
     const onDoc = () => {
       const next = headingsOf(editor.state.doc).list
       setHeadings((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next))
       sync()
+      syncHeading()
     }
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; sync() }) }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; sync(); syncHeading() }) }
+    syncHeading()
     editor.on("selectionUpdate", sync)
     editor.on("update", onDoc)
     const el = scroller.current
@@ -122,7 +132,7 @@ export function VisualEditor({ opened, images, disabled, onChange, ref, more, an
     return () => view.dom.removeEventListener("compositionend", onEnd)
   }, [editor, anchors, activeId])
 
-  useEffect(() => { onLive({ ready: true, headings, activeHeading: null, positions: null, selection }) }, [headings, selection, onLive])
+  useEffect(() => { onLive({ ready: true, headings, activeHeading, positions: null, selection }) }, [headings, activeHeading, selection, onLive])
 
   useImperativeHandle(ref, () => ({
     getContent: () => saveMarkdown(opened, original, editor.state.doc),
@@ -156,7 +166,7 @@ export function VisualEditor({ opened, images, disabled, onChange, ref, more, an
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <EditorToolbar editor={editor} disabled={disabled} more={more} />
+      <EditorToolbar editor={editor} disabled={disabled} />
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto bg-white" onClick={(e) => { if (e.target === e.currentTarget) editor.commands.focus("end") }}>
         <EditorContent editor={editor} />
       </div>
