@@ -441,8 +441,8 @@ function onClick(e: MouseEvent) {
   if (!el) return
   const link = el.closest("a[href], area[href]")
   if (link) {
-    // Script của tài liệu đã xử lý click này thì không can thiệp.
-    if (!e.defaultPrevented) handleLink(link, e)
+    // Script của tài liệu đã xử lý click này thì không can thiệp. Khi sửa, link không mở (edit.ts chặn).
+    if (!editing && !e.defaultPrevented) handleLink(link, e)
     return
   }
   if (el.closest(INTERACTIVE)) return
@@ -588,10 +588,10 @@ function init() {
   resolveAll(anchors.size > 0)
   emitActiveHeading()
   new MutationObserver(onMutations).observe(document.documentElement, { childList: true, subtree: true, characterData: true })
-  if (!editing) document.addEventListener("selectionchange", scheduleSelection)
+  document.addEventListener("selectionchange", scheduleSelection)
   window.addEventListener("scroll", onScrollOrResize, { passive: true, capture: true }) // capture: gồm cả khung cuộn con
   window.addEventListener("resize", onScrollOrResize)
-  if (!editing) window.addEventListener("click", onClick)
+  window.addEventListener("click", onClick)
   window.addEventListener("load", () => {
     indexDirty = true
     refreshStructure()
@@ -602,7 +602,7 @@ function init() {
 
 window.addEventListener("message", onMessage)
 window.addEventListener("keydown", (e) => {
-  if (!editing && (e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
+  if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
     e.preventDefault()
     post({ type: "marko:comment-shortcut" })
   }

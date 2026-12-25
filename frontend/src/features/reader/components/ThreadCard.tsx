@@ -14,7 +14,7 @@ import { useDraft } from "@/features/comments/useDraft"
 import { copyToClipboard } from "@/lib/clipboard"
 import { errorMessage } from "@/lib/api"
 import { randomId } from "@/lib/format"
-import type { Member, Thread } from "@/lib/types"
+import type { Person, Thread } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type Props = {
@@ -24,14 +24,14 @@ type Props = {
   meId: string
   isAdmin: boolean
   readOnly: boolean
-  members: Member[]
+  people: Person[]
   selected: boolean
   orphan: boolean
   viewedVersion: number
   onSelect: (id: string) => void
 }
 
-export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, members, selected, orphan, viewedVersion, onSelect }: Props) {
+export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, people, selected, orphan, viewedVersion, onSelect }: Props) {
   const resolve = useResolveThread(docId)
   const resolved = thread.resolvedAt !== null
   const comments = [...thread.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -73,10 +73,10 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
             )}
         </CardHeader>
         <CardContent className="flex flex-col gap-3 px-3">
-          {comments.map((c) => <CommentItem key={c.id} comment={c} docId={docId} members={members} meId={meId} isAdmin={isAdmin} readOnly={readOnly} />)}
+          {comments.map((c) => <CommentItem key={c.id} comment={c} docId={docId} people={people} meId={meId} isAdmin={isAdmin} readOnly={readOnly} />)}
         </CardContent>
         <CardFooter className="flex-wrap gap-1 px-2" onClick={(e) => e.stopPropagation()}>
-          {!readOnly && <ReplyBox thread={thread} docId={docId} meId={meId} members={members} />}
+          {!readOnly && <ReplyBox thread={thread} docId={docId} meId={meId} people={people} />}
           <div className="ml-auto flex gap-1">
             <Tooltip>
               <TooltipTrigger asChild>
@@ -105,7 +105,7 @@ export function ThreadCard({ thread, projectId, docId, meId, isAdmin, readOnly, 
   )
 }
 
-function ReplyBox({ thread, docId, meId, members }: { thread: Thread; docId: string; meId: string; members: Member[] }) {
+function ReplyBox({ thread, docId, meId, people }: { thread: Thread; docId: string; meId: string; people: Person[] }) {
   const { draft, setDraft, clear } = useDraft(meId, docId, thread.id)
   const [open, setOpen] = useState(!!draft?.text)
   const reply = useReply(docId, thread.id)
@@ -134,7 +134,7 @@ function ReplyBox({ thread, docId, meId, members }: { thread: Thread; docId: str
   }
   return (
     <div className="w-full">
-      <Composer label="Trả lời" value={d.text} mentions={d.mentions} members={members} autoFocus={justFocus || undefined}
+      <Composer label="Trả lời" value={d.text} mentions={d.mentions} people={people} autoFocus={justFocus || undefined}
         onChange={(text, mentions) => setDraft({ ...d, text, mentions })}
         onSubmit={submit} submitting={reply.isPending} error={reply.isError ? errorMessage(reply.error, "Không gửi được trả lời.") : null}
         submitLabel="Trả lời" placeholder="Viết trả lời… Gõ @ để nhắc thành viên"

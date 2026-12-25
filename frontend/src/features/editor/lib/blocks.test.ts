@@ -65,6 +65,23 @@ Xem [tài liệu][ref].
 
     đoạn hai của chú thích`
 
+describe("lưu hai lần liền nhau từ cùng một bản mở", () => {
+  it("lưu, sửa tiếp rồi lưu lần nữa vẫn giữ nguyên phần chưa đụng tới", () => {
+    const opened = openMarkdown(FILE)
+    const original = schema.nodeFromJSON(opened.doc)
+    const first = structuredClone(opened.doc.content ?? [])
+    append(" một", 1)(first)
+    const second = structuredClone(first)
+    append(" hai", 1)(second)
+    const save = (blocks: JSONContent[]) => saveMarkdown(opened, original, schema.nodeFromJSON({ type: "doc", content: blocks }))
+    const a = save(first)
+    const b = save(second)
+    expect(a).toContain(" một")
+    expect(b).toContain(" một hai")
+    expect(b.replace(" một hai", "")).toBe(a.replace(" một", ""))
+  })
+})
+
 describe("mở và ghép lại", () => {
   it("không sửa thì giữ nguyên từng ký tự", () => {
     expect(edit(FILE, (b) => b)).toBe(FILE)

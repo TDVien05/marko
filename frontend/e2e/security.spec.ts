@@ -5,6 +5,12 @@ import { readHighlightTexts, threadWith, waitReaderReady } from "./support/ui"
 
 // SPEC mục 12: cách ly nội dung (mục 5 và 6) và postMessage giả (mục 6).
 const WRITE = (r: Request) => !["GET", "HEAD"].includes(r.method())
+// Trang cha được phép tạo bản xem trước cho trình sửa (admin mở HTML có script ở Chỉnh sửa). Mọi ghi khác, hoặc ghi từ iframe, thì không được có.
+function expectNoWrites(requests: Request[], page: Page) {
+  const writes = requests.filter(WRITE)
+  expect(writes.map((r) => `${r.method()} ${new URL(r.url()).pathname}`).filter((x) => !/^POST \/api\/.*\/preview$/.test(x)), "request ghi").toEqual([])
+  expect(writes.filter((r) => r.frame() !== page.mainFrame()), "ghi từ iframe").toEqual([])
+}
 const doc = (page: Page) => page.frameLocator("#doc-frame")
 
 let projectId = ""
@@ -67,8 +73,7 @@ test.describe.serial("cách ly và message giả", () => {
     expect(["attempted", "blocked"]).toContain(results["top-navigate"])
     for (const [name, outcome] of Object.entries(results)) expect(outcome, name).not.toBe("leaked")
 
-    // Không có request ghi nào. Lần tải trang của iframe có cookie là đúng; mọi request khác từ iframe thì không được có.
-    expect(requests.filter(WRITE)).toEqual([])
+    expectNoWrites(requests, page)
     for (const r of requests.filter((x) => !x.isNavigationRequest() && x.frame() !== page.mainFrame() && x.url().includes("/api/"))) {
       expect((await r.allHeaders())["cookie"], r.url()).toBeUndefined()
     }
@@ -134,7 +139,7 @@ test.describe.serial("cách ly và message giả", () => {
     await expect(page.getByRole("button", { name: "Comment", exact: true })).toBeVisible()
     await expect(page.getByRole("tab", { name: /Đang mở \(0\)/ })).toBeVisible()
 
-    expect(requests.filter(WRITE)).toEqual([])
+    expectNoWrites(requests, page)
     const apiA = await apiFor("a")
     expect((await threadsOf(apiA, forgedId)).threads).toHaveLength(0)
     await expect(threadWith(page, "Đoạn này chỉ để có văn bản")).toHaveCount(0)
@@ -157,7 +162,7 @@ test.describe.serial("cách ly và message giả", () => {
     // Bằng chứng trang cha đã nhận message: thread được chọn, URL có ?thread= (không có ghi nào).
     await expect(page).toHaveURL(new RegExp(`[?&]thread=${threadId}`), { timeout: 5_000 })
 
-    expect(requests.filter(WRITE)).toEqual([])
+    expectNoWrites(requests, page)
     const a = await apiFor("a")
     const res = await a.get("/api/notifications")
     expect(res.status()).toBe(200)

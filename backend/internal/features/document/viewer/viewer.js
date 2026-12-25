@@ -870,7 +870,7 @@ ${REGION},${REGION} *{user-select:text!important;-webkit-user-select:text!import
     if (!el) return;
     const link = el.closest("a[href], area[href]");
     if (link) {
-      if (!e.defaultPrevented) handleLink(link, e);
+      if (!editing && !e.defaultPrevented) handleLink(link, e);
       return;
     }
     if (el.closest(INTERACTIVE)) return;
@@ -1006,10 +1006,10 @@ ${REGION},${REGION} *{user-select:text!important;-webkit-user-select:text!import
     resolveAll(anchors.size > 0);
     emitActiveHeading();
     new MutationObserver(onMutations).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-    if (!editing) document.addEventListener("selectionchange", scheduleSelection);
+    document.addEventListener("selectionchange", scheduleSelection);
     window.addEventListener("scroll", onScrollOrResize, { passive: true, capture: true });
     window.addEventListener("resize", onScrollOrResize);
-    if (!editing) window.addEventListener("click", onClick);
+    window.addEventListener("click", onClick);
     window.addEventListener("load", () => {
       indexDirty = true;
       refreshStructure();
@@ -1019,7 +1019,7 @@ ${REGION},${REGION} *{user-select:text!important;-webkit-user-select:text!import
   }
   window.addEventListener("message", onMessage);
   window.addEventListener("keydown", (e) => {
-    if (!editing && (e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
+    if ((e.ctrlKey || e.metaKey) && e.altKey && e.code === "KeyM") {
       e.preventDefault();
       post({ type: "marko:comment-shortcut" });
     }

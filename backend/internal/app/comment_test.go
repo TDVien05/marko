@@ -220,11 +220,13 @@ func TestVersionMustBelongToDocument(t *testing.T) {
 func TestMentionsKeepOnlyCurrentMembers(t *testing.T) {
 	e := newEnv(t)
 	f := e.newFixture()
-	body := newThreadBody(uuid.New(), uuid.New(), f.versionID, "Nhắc hai người", []uuid.UUID{f.target.id, f.other.id})
+	invited := e.newUser("Người được mời")
+	e.grant(f.docID, invited, "commenter") // mời đích danh có tài khoản: nhắc được như thành viên
+	body := newThreadBody(uuid.New(), uuid.New(), f.versionID, "Nhắc ba người", []uuid.UUID{f.target.id, f.other.id, invited.id})
 	r := e.must(e.do(http.MethodPost, "/api/documents/"+f.docID.String()+"/threads", f.member, body), http.StatusCreated)
 	mentions := decode[threadJSON](t, r).Comments[0].Mentions
-	if len(mentions) != 1 || mentions[0].ID != f.target.id {
-		t.Errorf("mention sau lọc: %+v, muốn chỉ có thành viên", mentions)
+	if len(mentions) != 2 || !hasID(mentions, f.target.id) || !hasID(mentions, invited.id) {
+		t.Errorf("mention sau lọc: %+v, muốn thành viên và người được mời", mentions)
 	}
 	e.closeApp()
 	if n := len(e.mail.to(f.other.email)); n != 0 {
@@ -233,6 +235,20 @@ func TestMentionsKeepOnlyCurrentMembers(t *testing.T) {
 	if n := len(e.mail.to(f.target.email)); n != 1 {
 		t.Errorf("thành viên được nhắc nhận %d email, muốn 1", n)
 	}
+	if n := len(e.mail.to(invited.email)); n != 1 {
+		t.Errorf("người được mời được nhắc nhận %d email, muốn 1", n)
+	}
+}
+
+func hasID(ms []struct {
+	ID uuid.UUID `json:"id"`
+}, id uuid.UUID) bool {
+	for _, m := range ms {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func TestAnchorValidation(t *testing.T) {

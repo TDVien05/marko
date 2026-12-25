@@ -14,10 +14,11 @@ const renderWait = 20 * time.Second // chờ tới lượt tối đa
 
 // gate xếp hàng render, ai tới trước chạy trước: mỗi người dùng một lượt, cả server một lượt cho file mới upload
 // và hai lượt cho tài liệu đã nhận. File mới chưa qua kiểm tra nên không được chiếm chỗ của người đang đọc.
+// Khách (guests) chỉ có một lượt và còn phải chiếm một trong hai lượt đọc, nên luôn còn lượt cho người đăng nhập.
 type gate struct {
-	uploads, reads chan struct{}
-	mu             sync.Mutex
-	users          map[uuid.UUID]*turn
+	uploads, reads, guests chan struct{}
+	mu                     sync.Mutex
+	users                  map[uuid.UUID]*turn
 }
 
 type turn struct {
@@ -26,10 +27,12 @@ type turn struct {
 }
 
 func newGate() *gate {
-	return &gate{uploads: make(chan struct{}, 1), reads: make(chan struct{}, 2), users: map[uuid.UUID]*turn{}}
+	return &gate{uploads: make(chan struct{}, 1), reads: make(chan struct{}, 2), guests: make(chan struct{}, 1), users: map[uuid.UUID]*turn{}}
 }
 
-func (g *gate) enter(ctx context.Context, user uuid.UUID, slots chan struct{}) (leave func(), err error) {
+// enter chiếm lượt của user rồi lần lượt từng slot; hỏng giữa chừng thì trả ngược lại những gì đã chiếm.
+// Không deadlock vì slot luôn được lấy theo cùng thứ tự: guests trước reads.
+func (g *gate) enter(ctx context.Context, user uuid.UUID, slots ...chan struct{}) (leave func(), err error) {
 	ctx, cancel := context.WithTimeout(ctx, renderWait)
 	defer cancel()
 	g.mu.Lock()
@@ -53,12 +56,22 @@ func (g *gate) enter(ctx context.Context, user uuid.UUID, slots chan struct{}) (
 		drop()
 		return nil, httpx.RateLimited()
 	}
-	select {
-	case slots <- struct{}{}:
-	case <-ctx.Done():
+	var held []chan struct{}
+	release := func() {
+		for i := len(held) - 1; i >= 0; i-- {
+			<-held[i]
+		}
 		<-t.ch
 		drop()
-		return nil, httpx.New(503, "BUSY", "Máy chủ đang bận. Vui lòng thử lại sau ít phút.")
 	}
-	return func() { <-slots; <-t.ch; drop() }, nil
+	for _, slot := range slots {
+		select {
+		case slot <- struct{}{}:
+			held = append(held, slot)
+		case <-ctx.Done():
+			release()
+			return nil, httpx.New(503, "BUSY", "Máy chủ đang bận. Vui lòng thử lại sau ít phút.")
+		}
+	}
+	return release, nil
 }

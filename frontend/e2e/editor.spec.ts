@@ -34,10 +34,18 @@ const latest = async (id: string) => {
   const d = await documentDetail(api, id)
   return { number: d.latestVersion, text: await (await api.get(`/api/versions/${d.versions[0].id}/download`)).text() }
 }
+// Admin trên desktop mở thẳng ở Chỉnh sửa; trình sửa là một phần của trang đọc.
 async function openEditor(page: Page, id: string) {
-  await page.goto(`${readerUrl(id)}/edit`)
+  await page.goto(readerUrl(id))
   await expect(surface(page)).toBeVisible()
 }
+// Trên điện thoại trang đọc mở ở Xem, nên phải đổi chế độ bằng menu.
+async function openPreview(page: Page) {
+  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("menuitem", { name: "Xem trước bản chưa lưu" }).click()
+}
+// Rời trang bằng link trên thanh đầu (đi qua chặn điều hướng của trình sửa, không tải lại trang).
+const leaveToProject = (page: Page) => page.getByRole("link", { name: /^Về project/ }).click()
 async function typeAtEnd(page: Page, text: string, insert: string) {
   await surface(page).getByText(text).first().click()
   await page.keyboard.press("End")
@@ -54,8 +62,7 @@ test("sửa một đoạn: file tải về chỉ khác ở đoạn đó", async 
   page.on("pageerror", (e) => errors.push(String(e)))
   const id = await newDoc()
   await page.goto(readerUrl(id))
-  await waitReaderReady(page, QUOTE)
-  await page.getByRole("link", { name: "Sửa tài liệu" }).click()
+  await openEditor(page, id)
   await typeAtEnd(page, "Câu cuối cùng.", " Thêm tiếng Việt: 1 * 2 * 3.")
   await saveButton(page).click()
   await expect(page.getByText("Đã lưu version 2")).toBeVisible()
@@ -70,14 +77,15 @@ test("sửa một đoạn: file tải về chỉ khác ở đoạn đó", async 
 test("không sửa thì không tạo version, kể cả bấm Ctrl+S", async ({ page }) => {
   const id = await newDoc()
   await openEditor(page, id)
+  await expect(saveButton(page)).toBeDisabled()
   await surface(page).getByText("Câu cuối cùng.").click()
   await page.keyboard.press("Control+s")
   await expect(page.getByText("Nội dung chưa đổi")).toBeVisible()
-  // Gõ rồi hoàn tác cũng là không đổi.
+  // Gõ rồi hoàn tác cũng là không đổi: sau khi ghi nháp, nút Lưu tắt lại.
   await page.keyboard.type("x")
   await page.keyboard.press("Control+z")
-  await saveButton(page).click()
-  await expect(page).toHaveURL(/\/edit$/)
+  await expect(saveButton(page)).toBeDisabled()
+  expect(new URL(page.url()).pathname).toBe(readerUrl(id))
   expect((await latest(id)).number).toBe(1)
 })
 
@@ -109,15 +117,18 @@ test("member không có nút Sửa và không mở được trình sửa; versio
   await saveOther(id, "# Bản hai\n")
   await page.goto(`${readerUrl(id)}?v=1`)
   await waitReaderReady(page, QUOTE)
-  await expect(page.getByRole("link", { name: "Sửa tài liệu" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Chế độ/ })).toHaveCount(0)
 
   const ctx = await browser.newContext({ baseURL: BASE_URL, storageState: storagePath("c") })
   const member = await ctx.newPage()
   await member.goto(readerUrl(id))
   await waitReaderReady(member, "Bản hai")
-  await expect(member.getByRole("link", { name: "Sửa tài liệu" })).toHaveCount(0)
+  await expect(member.getByRole("button", { name: /^Chế độ/ })).toHaveCount(0)
+  // Đường /edit cũ chuyển về trang đọc, không có trình sửa.
   await member.goto(`${readerUrl(id)}/edit`)
-  await expect(member.getByText("Bạn không sửa được tài liệu này")).toBeVisible()
+  await waitReaderReady(member, "Bản hai")
+  expect(new URL(member.url()).pathname).toBe(readerUrl(id))
+  await expect(member.locator("#doc-editor")).toHaveCount(0)
   await ctx.close()
 })
 
@@ -131,9 +142,10 @@ test("nháp sống qua tải lại, thoát hỏi trước, bỏ nháp lấy bả
   await expect(page.getByText("Đang mở bản nháp bạn viết dở.")).toBeVisible()
   await expect(surface(page)).toContainText("Viết dở ngay trước khi tải lại")
 
-  await page.getByRole("button", { name: "Huỷ" }).click()
-  await page.getByRole("button", { name: "Giữ nháp và thoát" }).click()
-  await waitReaderReady(page, "Câu cuối cùng.")
+  // Rời trang khi còn nháp: không hỏi, lần mở sau vẫn có chữ đó.
+  await page.goto(readerUrl(id))
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  await expect(surface(page)).toContainText("Viết dở ngay trước khi tải lại")
   await saveOther(id, "# Bản của người khác\n")
   await openEditor(page, id)
   await expect(page.getByText("Đã có version 2. Bạn đang sửa từ version 1.")).toBeVisible()
@@ -142,25 +154,23 @@ test("nháp sống qua tải lại, thoát hỏi trước, bỏ nháp lấy bả
   await expect(surface(page)).toHaveText("Bản của người khác")
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("marko:edit:")))).toEqual([])
 
-  // Nút Back trong vòng 1 giây sau khi gõ vẫn giữ được chữ.
-  await page.goto(readerUrl(id))
-  await page.getByRole("link", { name: "Sửa tài liệu" }).click()
+  // Rời trang trong vòng 1 giây sau khi gõ, rồi Back: chữ vẫn còn.
+  await openEditor(page, id)
   await typeAtEnd(page, "Bản của người khác", " vội")
+  await leaveToProject(page)
   await page.goBack()
-  await page.getByRole("link", { name: "Sửa tài liệu" }).click()
   await expect(surface(page)).toHaveText("Bản của người khác vội")
 })
 
 test("không ghi được nháp thì báo và chặn khi rời trang", async ({ page }) => {
   const id = await newDoc()
-  await page.goto(readerUrl(id))
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     const set = Storage.prototype.setItem
     Storage.prototype.setItem = function (k, v) { if (k.startsWith("marko:edit:")) throw new DOMException("đầy", "QuotaExceededError"); set.call(this, k, v) }
   })
-  await page.getByRole("link", { name: "Sửa tài liệu" }).click()
+  await openEditor(page, id)
   await typeAtEnd(page, "Câu cuối cùng.", " mới")
-  await page.goBack()
+  await leaveToProject(page)
   await expect(page.getByRole("alertdialog")).toContainText("mất phần bạn vừa sửa")
   await expect(page.getByRole("button", { name: "Giữ nháp và thoát" })).toHaveCount(0)
   await page.getByRole("button", { name: "Tiếp tục sửa" }).click()
@@ -236,7 +246,7 @@ test("xem trước bằng bản render của server, hết hạn thì tự tạo
     if (posts > 1) return r.continue()
     await r.fulfill({ status: 201, json: { id: "00000000-0000-4000-8000-000000000000", warnings: [] } })
   })
-  await page.getByRole("button", { name: "Xem trước" }).click()
+  await openPreview(page)
   const frame = page.frameLocator('iframe[title="Bản xem trước"]')
   await expect(frame.getByText("Câu cuối cùng. Xem thử")).toBeVisible()
   await expect(page.getByText("Đây là bản xem trước, chưa lưu.")).toBeVisible()
@@ -295,16 +305,19 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
     await waitReaderReady(page, QUOTE)
     await expectNoHorizontalScroll(page)
     await shot("reader")
-    await page.getByRole("link", { name: "Sửa tài liệu" }).click()
+    // Desktop: waitReaderReady vừa chuyển sang Xem. Điện thoại: đã ở Xem từ đầu.
+    await page.getByRole("button", { name: "Chế độ: Xem" }).click()
+    await page.getByRole("menuitemradio", { name: "Chỉnh sửa" }).click()
     await typeAtEnd(page, "Kế hoạch phát hành 2.4", " bản nháp")
     await expect(page.getByText(/Đã lưu nháp lúc/)).toBeVisible()
     await expectNoHorizontalScroll(page)
     await shot("visual")
-    if (touch) await page.getByRole("button", { name: "Thread đang mở: 1" }).click()
+    if (touch) await page.getByRole("button", { name: "Thread (1)" }).click()
     await page.getByText("Ghi rõ điều kiện đo").click()
-    await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toBe(QUOTE)
+    // Trong trình sửa Markdown, thread được tô bằng class marko-active (không đặt vùng chọn).
+    await expect.poll(() => page.locator(".marko-active").allTextContents().then((t) => t.join(""))).toBe(QUOTE)
     await shot("thread")
-    await page.getByRole("button", { name: "Xem trước" }).click()
+    await openPreview(page)
     await expect(page.frameLocator('iframe[title="Bản xem trước"]').getByText("bản nháp")).toBeVisible()
     await shot("preview")
     await expectNoHorizontalScroll(page)

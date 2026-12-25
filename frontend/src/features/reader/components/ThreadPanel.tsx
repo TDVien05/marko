@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Composer } from "@/features/comments/components/Composer"
 import type { Draft } from "@/features/comments/lib/drafts"
-import type { Member, Thread } from "@/lib/types"
+import type { Person, Thread } from "@/lib/types"
 import { orderOpen, orderResolved, type Positions } from "../lib/order"
 import { ThreadCard } from "./ThreadCard"
 
@@ -27,7 +27,7 @@ type Props = {
   meId: string
   isAdmin: boolean
   readOnly: boolean
-  members: Member[]
+  people: Person[]
   viewedVersion: number
   newDraft: Draft | null
   onStartWholeDoc: () => void
@@ -46,7 +46,7 @@ export function ThreadPanel(p: Props) {
   const ordered = orderOpen(open, p.positions)
   const card = (t: Thread, orphan = false) => (
     <li key={t.id}>
-      <ThreadCard thread={t} projectId={p.projectId} docId={p.docId} meId={p.meId} isAdmin={p.isAdmin} readOnly={p.readOnly} members={p.members}
+      <ThreadCard thread={t} projectId={p.projectId} docId={p.docId} meId={p.meId} isAdmin={p.isAdmin} readOnly={p.readOnly} people={p.people}
         selected={p.activeId === t.id} orphan={orphan} viewedVersion={p.viewedVersion} onSelect={p.onSelect} />
     </li>
   )
@@ -88,7 +88,7 @@ export function ThreadPanel(p: Props) {
                       </Item>
                     )}
                     {p.newNotice && <p role="status" className="text-xs text-muted-foreground">{p.newNotice}</p>}
-                    <Composer label="Nội dung comment" value={p.newDraft.text} mentions={p.newDraft.mentions} members={p.members} autoFocus
+                    <Composer label="Nội dung comment" value={p.newDraft.text} mentions={p.newDraft.mentions} people={p.people} autoFocus
                       onChange={p.onNewChange} onSubmit={p.onNewSubmit} onCancel={p.onNewCancel} submitting={p.newSubmitting} error={p.newError} submitLabel="Gửi comment" />
                   </CardContent>
                 </Card>

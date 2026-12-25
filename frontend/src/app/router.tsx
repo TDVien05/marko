@@ -1,8 +1,7 @@
-import { lazy, Suspense } from "react"
-import { createBrowserRouter, isRouteErrorResponse, useRouteError } from "react-router-dom"
+import { createBrowserRouter, isRouteErrorResponse, Navigate, useLocation, useParams, useRouteError } from "react-router-dom"
 import { AppShell } from "./AppShell"
 import { RequireAuth } from "./RequireAuth"
-import { ErrorState, LoadingState, NotFoundState } from "@/components/states"
+import { ErrorState, NotFoundState } from "@/components/states"
 import { AccountPage } from "@/features/auth/pages/AccountPage"
 import { LoginPage } from "@/features/auth/pages/LoginPage"
 import { VerifyPage } from "@/features/auth/pages/VerifyPage"
@@ -16,8 +15,12 @@ import { ProjectsPage } from "@/features/projects/pages/ProjectsPage"
 import { SettingsPage } from "@/features/projects/pages/SettingsPage"
 import { ReaderPage } from "@/features/reader/pages/ReaderPage"
 
-// Trình sửa nặng nên chỉ tải khi mở trang sửa.
-const EditorPage = lazy(() => import("@/features/editor/pages/EditorPage").then((m) => ({ default: m.EditorPage })))
+// Đường dẫn /edit cũ (đã gửi trong thông báo hay đánh dấu): editor giờ nằm ngay trên trang đọc.
+function EditRedirect() {
+  const { projectId = "", docId = "" } = useParams()
+  const { search } = useLocation()
+  return <Navigate to={`/p/${projectId}/d/${docId}${search}`} replace />
+}
 
 function RouteError() {
   const e = useRouteError()
@@ -39,11 +42,12 @@ export const router = createBrowserRouter([
       { path: "/login", element: <LoginPage /> },
       { path: "/auth/verify", element: <VerifyPage /> },
       { path: "/invite/:token", element: <InvitePage /> },
+      // Trang đọc tự xử lý khách: tài liệu mở bằng đường liên kết xem được khi chưa đăng nhập.
+      { path: "/p/:projectId/d/:docId", element: <ReaderPage /> },
+      { path: "/p/:projectId/d/:docId/edit", element: <EditRedirect /> },
       {
         element: <RequireAuth />,
         children: [
-          { path: "/p/:projectId/d/:docId", element: <ReaderPage /> },
-          { path: "/p/:projectId/d/:docId/edit", element: <Suspense fallback={<div className="p-6"><LoadingState label="Đang mở trình sửa…" /></div>}><EditorPage /></Suspense> },
           {
             element: <AppShell />,
             children: [

@@ -18,7 +18,7 @@ import { AddImagesButton, UploadWarnings } from "./UploadWarnings"
 
 type Which = null | "rename" | "version" | "images" | "delete"
 
-export function DocRowActions({ doc }: { doc: Doc }) {
+export function DocRowActions({ doc, canDelete = true, onImagesChanged }: { doc: Doc; canDelete?: boolean; onImagesChanged?: () => void }) {
   const [which, setWhich] = useState<Which>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const restore = (e: Event) => { e.preventDefault(); trigger.current?.focus() }
@@ -33,13 +33,15 @@ export function DocRowActions({ doc }: { doc: Doc }) {
           <DropdownMenuItem onSelect={() => setWhich("rename")}><Pencil aria-hidden /> Đổi tên</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setWhich("version")}><FilePlus2 aria-hidden /> Upload version mới</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setWhich("images")}><ImagePlus aria-hidden /> Thêm ảnh</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => setWhich("delete")}><Trash2 aria-hidden /> Xoá</DropdownMenuItem>
+          {canDelete && <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => setWhich("delete")}><Trash2 aria-hidden /> Xoá</DropdownMenuItem>
+          </>}
         </DropdownMenuContent>
       </DropdownMenu>
       {which === "rename" && <RenameDialog doc={doc} onClose={close} onCloseAutoFocus={restore} />}
       {which === "version" && <VersionDialog doc={doc} onClose={close} onCloseAutoFocus={restore} />}
-      {which === "images" && <ImagesDialog doc={doc} onClose={close} onCloseAutoFocus={restore} />}
+      {which === "images" && <ImagesDialog doc={doc} onChanged={onImagesChanged} onClose={close} onCloseAutoFocus={restore} />}
       {which === "delete" && <DeleteDialog doc={doc} onClose={close} onCloseAutoFocus={restore} />}
     </>
   )
@@ -146,12 +148,14 @@ function VersionDialog({ doc, onClose, onCloseAutoFocus }: DialogProps) {
   )
 }
 
-function ImagesDialog({ doc, onClose, onCloseAutoFocus }: DialogProps) {
+function ImagesDialog({ doc, onClose, onCloseAutoFocus, onChanged }: DialogProps & { onChanged?: () => void }) {
   const q = useQuery({ queryKey: ["warnings", doc.id], queryFn: () => getWarnings(doc.id), gcTime: 0 })
   const [fresh, setFresh] = useState<Warning[] | null>(null)
   const warnings = fresh ?? q.data
+  // Ảnh mới chỉ hiện trong trang đọc sau khi dựng lại, nên báo cho nơi gọi lúc đóng.
+  const close = () => { onClose(); if (fresh) onChanged?.() }
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && close()}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Thêm ảnh</DialogTitle>
@@ -164,7 +168,7 @@ function ImagesDialog({ doc, onClose, onCloseAutoFocus }: DialogProps) {
             : <p>Không thiếu ảnh nào.</p>}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>Đóng</Button>
+          <Button type="button" variant="outline" onClick={close}>Đóng</Button>
           <AddImagesButton docId={doc.id} variant="default" label="Chọn ảnh" onDone={setFresh} />
         </DialogFooter>
       </DialogContent>

@@ -1,3 +1,5 @@
+import type { DocDetail } from "@/lib/types"
+
 export type EditDraft = { content: string; baseVersionId: string }
 
 const key = (userId: string, docId: string) => `marko:edit:${userId}:${docId}`
@@ -23,4 +25,10 @@ export function saveEditDraft(userId: string, docId: string, d: EditDraft): bool
 
 export function clearEditDraft(userId: string, docId: string) {
   try { localStorage.removeItem(key(userId, docId)) } catch { /* bị chặn thì cũng không có nháp nào */ }
+}
+
+/** Có nháp trên máy mà còn mở lại được (version nền của nháp vẫn còn). */
+export function hasEditDraft(userId: string, doc: DocDetail): boolean {
+  const d = loadEditDraft(userId, doc.id)
+  return !!d && doc.versions.some((v) => v.id === d.baseVersionId)
 }

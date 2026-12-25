@@ -16,7 +16,8 @@ backend/                  module "marko"
   internal/features/
     auth/ project/ member/ invitation/ document/ comment/ notification/
       controller.go service.go repository.go model.go
-    document/gate.go      hàng đợi và lượt render (mỗi người một lượt, chung cho upload và đọc)
+    document/gate.go      hàng đợi và lượt render (mỗi người một lượt, chung cho upload và đọc; khách có hàng riêng)
+    document/sharing.go   Access (nơi duy nhất quyết định quyền trên tài liệu), mời đích danh, link, người nhắc được
     document/preview.go   bản xem trước, giữ trong bộ nhớ
     document/render/      markdown.go html.go edit.go images.go isolate.go theme.css
     document/viewer/      viewer.js (build từ frontend), embed.go
@@ -54,11 +55,12 @@ Cookie có `Secure` khi `APP_ORIGIN` là `https`. Redirect URI của Google: `<A
 - JSON camelCase. Thời gian RFC 3339 UTC. Danh sách rỗng là `[]`, không phải `null`.
 - Lỗi: `{"error":{"code":"...","message":"tiếng Việt"}}`. Mã: `INVALID_INPUT` 400, `UNAUTHENTICATED` 401, `FORBIDDEN` 403, `EMAIL_MISMATCH` 403, `ORIGIN_MISMATCH` 403, `NOT_FOUND` 404, `LAST_ADMIN` `FORMAT_MISMATCH` `NAME_REQUIRED` `VERSION_CONFLICT` `CONFLICT` 409, `INVITE_GONE` `LOGIN_LINK_GONE` 410, `FILE_TOO_LARGE` 413, `UNSUPPORTED_FILE` 415, `EMPTY_DOCUMENT` 400, `RATE_LIMITED` 429, `INTERNAL` 500. Thêm: `DOCUMENT_TOO_COMPLEX` 400 (render quá hạn, quá bộ nhớ hoặc HTML lồng quá 512 cấp), `BUSY` 503 (hàng render chung đầy quá 20 giây), `CONFLICT` 409 cũng dùng khi thêm ảnh đúng lúc có version mới.
 - ID sai định dạng UUID: 404.
+- **Khách** (chưa đăng nhập) chỉ gọi được ba endpoint đọc `GET /api/documents/{id}`, `GET /api/versions/{id}/render`, `GET /api/versions/{id}/download`, và chỉ khi tài liệu có đường liên kết. Ở các endpoint đó mọi lỗi quyền của khách (tài liệu không tồn tại, `restricted`, version cũ, thiếu quyền) là **cùng một** 401 `UNAUTHENTICATED`, để không lộ gì; ID sai định dạng vẫn 404. Mọi endpoint khác, kể cả endpoint chia sẻ, dùng middleware bắt buộc đăng nhập.
 - `POST`, `PATCH`, `DELETE` phải có header `Origin` bằng `APP_ORIGIN`.
 - Body JSON tối đa 64 KB. Upload tối đa 2 MB nội dung file.
 - Thành công không có dữ liệu: 204.
 - Log gồm method, route pattern, status, thời gian. Không log path thật, query hay body.
-- App và static có header: `Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`.
+- App và static có header: `Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`. Path bắt đầu bằng `/api/` hoặc `/p/` còn có `X-Robots-Tag: noindex` (tài liệu mở được bằng link không được lập chỉ mục).
 - Giới hạn tần suất lưu trong bộ nhớ (một instance), mức như SPEC mục 9. Thêm giới hạn link đăng nhập 30 lần/giờ mỗi IP người dùng; khi đi qua Vercel thêm trần 600 lần/giờ mỗi IP kết nối.
 
 ## 4. Kiểu dữ liệu
@@ -78,7 +80,7 @@ type MyInvitation = { id: string; projectName: string; inviterName: string | nul
 type NotificationKind = "mention" | "reply" | "thread" | "version"
 type Notification = {
   id: string; kind: NotificationKind
-  projectId: string; projectName: string; documentId: string; documentTitle: string
+  projectId: string; projectName: string; documentId: string; documentTitle: string   // projectName "" khi người nhận không là thành viên project
   threadId: string | null        // null khi kind = "version"
   versionNumber: number | null   // chỉ có khi kind = "version"
   actor: Person | null           // null: tài khoản đã xoá
@@ -96,6 +98,28 @@ type Doc = {
   updatedBy: Person | null; updatedAt: string            // của version mới nhất
 }
 type Version = { id: string; number: number; filename: string; uploadedBy: Person | null; createdAt: string }
+type DocRole = "viewer" | "commenter" | "editor" | "owner"
+type ShareRole = "viewer" | "commenter" | "editor"
+type LinkRole = "restricted" | ShareRole
+type DocDetail = Doc & {
+  versions: Version[]                          // viewer: đúng một phần tử, bản mới nhất
+  role: DocRole                                // vai trò thực: lớn nhất của project, lời mời đích danh, đường liên kết (khách chỉ tối đa viewer)
+  canShare: boolean                            // admin project, hoặc được mời đích danh làm editor
+  linkRole: LinkRole
+  project: { id: string; name: string } | null // null khi người gọi không phải thành viên project
+}
+// Với role = "viewer" (kể cả khách): openThreadCount 0, updatedBy null, mỗi version uploadedBy null.
+type Share = { email: string; role: ShareRole; person: Person | null; sendFailed: boolean; createdAt: string }
+type Sharing = {
+  linkRole: LinkRole
+  members: (Person & { role: "owner" | "commenter" })[]   // thành viên project, KHÔNG có email
+  shares: Share[]                                         // createdAt tăng dần
+}
+type ShareResult = { email: string; status: "sent" | "invalid" | "already_member" | "send_failed" }
+type SharedDoc = {
+  id: string; projectId: string; title: string; format: "markdown" | "html"
+  role: DocRole; sharedBy: Person | null; sharedAt: string; updatedAt: string
+}
 type Warning = {
   code: "RELATIVE_IMAGES" | "DUPLICATE_IMAGES" | "RELATIVE_ASSETS" | "SCRIPTS_REMOVED"
   count: number
@@ -199,9 +223,9 @@ Email trùng nhau trong một lần mời được gộp lại. Người đã l�
 
 - `upTo` là nguyên văn `items[0].createdAt` (không chuyển qua `Date`, vì sẽ mất micro giây); chỉ đánh dấu các thông báo có `createdAt <= upTo`.
 - Mỗi người có tối đa một dòng cho một comment (`unique (comment_id, user_id)`). Thông báo ghi **trong transaction** của comment hoặc version, nên lỗi ghi thì rollback cả comment.
-- Người nhận là thành viên hiện tại, khác người thực hiện. `mention`: được @mention (kể cả khi sửa comment để nhắc thêm người; dòng cũ của người đó thành chưa đọc và chưa gửi email). `reply`: tác giả khác còn sống trong thread. `thread`: người từng upload version của tài liệu, cộng mọi admin nếu thread là đề xuất sửa. `version`: mọi tác giả comment còn sống trong tài liệu, trừ người upload; chỉ ghi khi upload version mới, không ghi khi tạo tài liệu.
+- Người nhận có vai trò thực từ commenter trở lên trên tài liệu (`document_role(doc, user) >= 2`: thành viên project hoặc được mời đích danh, kể cả người ngoài project), khác người thực hiện. `mention`: được @mention (kể cả khi sửa comment để nhắc thêm người; dòng cũ của người đó thành chưa đọc và chưa gửi email). `reply`: tác giả khác còn sống trong thread. `thread`: người từng upload version của tài liệu, cộng mọi admin nếu thread là đề xuất sửa. `version`: mọi tác giả comment còn sống trong tài liệu, trừ người upload; chỉ ghi khi upload version mới, không ghi khi tạo tài liệu.
 - Người nhận còn thông báo `version` chưa đọc của tài liệu thì thông báo đó chuyển sang version mới (đổi `version_id`, `created_at`, giữ trạng thái email) thay vì thêm dòng. Lưu nhiều lần liên tiếp chỉ có một thông báo và tối đa một email cho tới khi đọc.
-- Mọi truy vấn đọc join `memberships` của chính người nhận và lọc `comments.deleted_at is null` (xoá mềm không cascade). Rời project hoặc comment bị xoá thì biến mất khỏi danh sách và `unread`; được mời lại thì thông báo cũ hiện lại.
+- Mọi truy vấn đọc lọc `document_role(d.id, n.user_id) >= 2` và `comments.deleted_at is null` (xoá mềm không cascade); `memberships` chỉ còn left join để lấy `email_enabled` (mặc định bật) và tên project. Rời project, bị gỡ quyền mời hoặc comment bị xoá thì biến mất khỏi danh sách, `unread` và email; được mời lại thì thông báo cũ hiện lại. Người ngoài project nhận `projectName` là `""` và email không có tên project.
 - Thông báo quá 90 ngày bị xoá (lúc khởi động, rồi mỗi giờ).
 
 ```sql
@@ -224,16 +248,17 @@ create table notifications (
 |---|---|---|
 | `GET /api/projects/{id}/documents` | | `Doc[]`, `updatedAt` giảm dần |
 | `POST /api/projects/{id}/documents` | multipart, field `file` | 201 `{document: Doc, warnings: Warning[]}` |
-| `GET /api/documents/{id}` | | `Doc & {versions: Version[]}`, mới nhất trước |
-| `PATCH /api/documents/{id}` | `{title}` | `Doc` |
-| `DELETE /api/documents/{id}` | | 204 |
-| `POST /api/documents/{id}/versions?base=<versionId>` | multipart, field `file` | 201 `{version: Version, warnings: Warning[]}`. `base` tuỳ chọn, xem "Sửa trên web" |
-| `POST /api/documents/{id}/preview?mode=view\|edit` | multipart, field `file` | 201 `{id: string, warnings: Warning[], regions?: string[]}`. `regions` (chỉ `mode=edit`): các vị trí `đầu:cuối` đã gắn, trang cha chỉ nhận message sửa của các vị trí này. Chỉ admin |
-| `GET /api/previews/{id}/render` | | HTML. Chỉ người tạo, khi còn là admin; bản của người khác hoặc đã hết hạn: 404 |
-| `POST /api/documents/{id}/images` | multipart, field `file`, một ảnh | 200 `{warnings: Warning[]}`: cảnh báo còn lại của version mới nhất. Chỉ admin |
-| `GET /api/documents/{id}/warnings` | | 200 `{warnings: Warning[]}`. Chỉ admin |
-| `GET /api/versions/{id}/render` | | HTML |
-| `GET /api/versions/{id}/download` | | `attachment`, `application/octet-stream`, tên file theo RFC 5987 |
+| `GET /api/documents/shared` | | 200 `SharedDoc[]`, `sharedAt` giảm dần: tài liệu mời đích danh tới email của tôi mà tôi **không** là thành viên project. `role` là vai trò thực |
+| `GET /api/documents/{id}` | | `DocDetail`, `versions` mới nhất trước. Mở cho khách khi có link (xem mục 3) |
+| `PATCH /api/documents/{id}` | `{title}` | `Doc`. Cần editor |
+| `DELETE /api/documents/{id}` | | 204. Chỉ owner (admin project) |
+| `POST /api/documents/{id}/versions?base=<versionId>` | multipart, field `file` | 201 `{version: Version, warnings: Warning[]}`. `base` tuỳ chọn, xem "Sửa trên web". Cần editor |
+| `POST /api/documents/{id}/preview?mode=view\|edit` | multipart, field `file` | 201 `{id: string, warnings: Warning[], regions?: string[]}`. `regions` (chỉ `mode=edit`): các vị trí `đầu:cuối` đã gắn, trang cha chỉ nhận message sửa của các vị trí này. Cần editor |
+| `GET /api/previews/{id}/render` | | HTML. Chỉ người tạo, khi còn là editor (mất quyền thì 403); bản của người khác hoặc đã hết hạn: 404 |
+| `POST /api/documents/{id}/images` | multipart, field `file`, một ảnh | 200 `{warnings: Warning[]}`: cảnh báo còn lại của version mới nhất. Cần editor |
+| `GET /api/documents/{id}/warnings` | | 200 `{warnings: Warning[]}`. Cần editor |
+| `GET /api/versions/{id}/render` | | HTML. Viewer và khách chỉ mở được version mới nhất (version cũ: 404, khách 401). Ảnh Markdown được nhúng có thêm `data-marko-img="<khoá ảnh>"` (khoá của `imageKey`; sanitizer không cho `data-*` nên file không giả được) |
+| `GET /api/versions/{id}/download` | | `attachment`, `application/octet-stream`, tên file theo RFC 5987. Cùng quyền với `/render` |
 
 - Kiểm tra khi upload: đuôi file, dung lượng, UTF-8 hợp lệ, không có ký tự NUL (PostgreSQL không lưu được), có nội dung. Bỏ BOM, đổi `\r\n` và `\r` thành `\n`, chuẩn hoá NFC.
 - `RELATIVE_IMAGES` đếm số **file khác nhau** còn thiếu. `POST .../versions` không tính ảnh đã có từ version trước là thiếu. `DUPLICATE_IMAGES`: hai đường dẫn khác thư mục cùng tên file, không nhúng ảnh nào trong nhóm.
@@ -244,6 +269,7 @@ create table notifications (
 
 #### Sửa trên web
 
+- Editor (vai trò thực từ editor) sửa ngay trên trang đọc, không còn route sửa riêng (`/p/{projectId}/d/{docId}/edit` chuyển về trang đọc). Lưu xong người dùng vẫn ở trình sửa và `base` của lần lưu kế là version vừa tạo; mọi endpoint ghi (`versions`, `preview`, `images`, `warnings`, `accept`) cần editor và kiểm tra lại quyền trong transaction sau `projects.Touch`, **trước** `LockDoc` (render có thể mất hàng chục giây, quyền có thể đã bị gỡ trong lúc đó: 404 hoặc 403, không có version mới). Bản nháp ở localStorage không bị ảnh hưởng. Editor qua đường liên kết dùng hạn mức theo tài khoản như admin (upload 60/giờ, ảnh 200/giờ, xem trước 120/giờ, render 2 phút/giờ, comment 30/phút).
 - Trình sửa Markdown (`features/editor`) chạy trong trang của app. Nội dung file chỉ vào DOM qua các loại khối đã khai báo trong `lib/extensions.ts`, không bao giờ qua `innerHTML`; HTML thô là khối khoá hiện dạng chữ. Khối không đổi được ghi lại nguyên văn. Nháp ở localStorage khoá `marko:edit:<userId>:<docId>`: `{content, baseVersionId}`.
 - Trình sửa HTML (`HtmlEditor`) mở một bản `mode=edit` trong iframe sandbox y như trang đọc. Mỗi khối trong `regions` là một `contenteditable`; viewer chỉ ghi vào DOM qua `execCommand` nên undo và bộ gõ giữ nguyên. Khi gõ, viewer gửi `marko:edit`; cha giữ Map `id → html` và khi lấy nội dung (`applyEdits`, `lib/html.ts`) mới lọc từng khối: chỉ giữ chữ, `b strong i em code u s br`, `a` với `href` an toàn (hoặc đã có trong file), thẻ khác bị bỏ vỏ, script, style, chú thích bị bỏ. Khối lọc ra giống đoạn gốc thì giữ nguyên từng ký tự (kể cả `&nbsp;`, chữ hoa thẻ). Bản sửa ghép lại từ trái sang phải trên vị trí của file gốc nên phần ngoài khối không đổi ký tự nào. Trong `<pre>` Enter được viewer đổi thành `\n` trong bản gửi đi.
 - Không message nào từ iframe dẫn tới lưu. Ctrl+S trong iframe chỉ gửi `marko:edit-shortcut` `save`: cha đưa focus tới nút Lưu và nhắc "Bấm Enter để lưu version mới."; bấm Ctrl+S lần nữa (ở trang cha) mới lưu. Đang lưu thì khung iframe `inert`. Iframe tải lại (tài liệu tự chuyển trang) thì cha dựng lại bản sửa từ chữ đang có.
@@ -252,15 +278,47 @@ create table notifications (
 - `mode=edit` chỉ cho HTML (Markdown: 400). Mỗi khối chữ sửa được mang `data-marko-e="đầu:cuối"`: vị trí **nội dung** của khối trong file đã chuẩn hoá, tính theo đơn vị UTF-16 nên client cắt thẳng bằng `slice`. Client phải gửi đúng nội dung tải từ `/download` hoặc tự chuẩn hoá NFC, `\n` trước khi gửi, nếu không vị trí sẽ lệch.
 - Khối sửa được: chỉ có chữ và `b strong i em code br u s` không thuộc tính, `a` chỉ có `href`. Sau khi parse, độ dài chữ và số thẻ của khối phải khớp với lúc quét, không khớp thì khoá. `data-marko-e` có sẵn trong file bị bỏ. CSP của bản sửa chỉ cho script của Marko (`script-src` là hash).
 
+### Chia sẻ tài liệu
+
+Vai trò trên một tài liệu: `viewer < commenter < editor < owner`; vai trò thực là **lớn nhất** của project (admin: owner, member: commenter), lời mời đích danh (email trùng email tài khoản) và đường liên kết (`link_role`; khách chỉ được tối đa viewer). Tính ở **một** nơi: hàm SQL `document_role(doc, usr)` (0 không quyền, 1 viewer, 2 commenter, 3 editor, 4 owner, null nếu tài liệu không tồn tại; migration `00007_document_sharing.sql`). Nằm trong SQL vì `notification` cũng cần mà không import được `document`. `Service.Access(ctx, q, actor, docID, need)` là hàm Go duy nhất gọi nó: không có vai trò 404, thiếu vai trò 403, khách (`uuid.Nil`) luôn 401. Trong transaction phải truyền `tx` (hàm `stable` đọc theo snapshot của câu lệnh gọi nó, nên gọi lại sau khoá project là thấy thay đổi vừa commit). `canShare` = admin project, hoặc được mời đích danh làm editor; editor nhờ link thì không.
+
+| Endpoint | Body | Kết quả |
+|---|---|---|
+| `GET /api/documents/{id}/sharing` | | 200 `Sharing`. Cần `canShare` (không thì 403) |
+| `POST /api/documents/{id}/shares` | `{"emails": ["an@example.com"], "role": "editor"}` | 200 `{"results": ShareResult[]}` |
+| `PATCH /api/documents/{id}/shares` | `{"email": "an@example.com", "role": "viewer"}` | 200 `Share`; email không có trong danh sách: 404 |
+| `DELETE /api/documents/{id}/shares` | `{"email": "an@example.com"}` | 204, xoá lần nữa vẫn 204 |
+| `PATCH /api/documents/{id}/link` | `{"role": "restricted"}` | 200 `{"linkRole": "restricted"}` |
+
+- Email nằm trong body, không bao giờ trong URL (và không bị log: log chỉ có route pattern). Cả bốn endpoint ghi cần `canShare`; mọi endpoint chia sẻ dùng middleware bắt buộc đăng nhập và `OriginCheck`.
+- `POST …/shares`: 1–20 email, `role` là `viewer|commenter|editor`, sai thì 400 `INVALID_INPUT`. Chuẩn hoá bằng `mail.Normalize`, trùng thì gộp; email sai định dạng báo `invalid` kèm chuỗi gốc đã trim. Email đã có trong danh sách thì đổi vai trò và gửi lại email (đây cũng là nút "Gửi lại email"). `already_member`: email là thành viên project và vai trò từ project đã đủ (>= `role` yêu cầu) nên không ghi gì; mời **member** làm `editor` thì được ghi. `sent` không cho biết email có tài khoản hay chưa. Hạn mức `invite:<actor>` 100 email/ngày dùng chung với lời mời project (429 `RATE_LIMITED`). Không thêm mã lỗi mới.
+- Transaction ghi chia sẻ (`POST/PATCH/DELETE shares`, `PATCH link`) mở đầu bằng `projects.Touch`, rồi `requireShare(tx)`, rồi mới ghi (editor đích danh được đổi hoặc gỡ cả quyền của chính mình). Email gửi **sau commit**, lần lượt, tổng 40 giây và mỗi email 10 giây (như `invitation.Invite`); lỗi thì kết quả `send_failed` và đặt `document_shares.send_failed = true`, log chỉ có `err`. Nội dung: tiêu đề `<Tên> đã chia sẻ "<Tài liệu>" với bạn`, nút "Mở tài liệu" tới `<APP_ORIGIN>/p/{projectId}/d/{docId}`, chân thư nhắc đăng nhập đúng email này; không nêu tên project.
+- `Sharing.members` là thành viên project, **không có email**. `people` và `FilterPeople` (cho `@mention`) dùng cùng một điều kiện: thành viên project hoặc người được mời đích danh đã có tài khoản, mà `document_role >= 2`.
+- Xoá ai khỏi project không gỡ quyền mời đích danh của họ ở từng tài liệu. Xoá tài khoản xoá `document_shares` theo email; `invited_by` thành null.
+
+```sql
+alter table documents add column link_role text not null default 'restricted'
+  check (link_role in ('restricted', 'viewer', 'commenter', 'editor'));
+create table document_shares (
+  document_id uuid not null references documents on delete cascade,
+  email text not null check (email = lower(email)),
+  role text not null check (role in ('viewer', 'commenter', 'editor')),
+  invited_by uuid references users on delete set null,
+  send_failed boolean not null default false, created_at timestamptz not null default now(),
+  primary key (document_id, email)
+);
+```
+
 ### Comment
 
 | Endpoint | Body | Kết quả |
 |---|---|---|
+| `GET /api/documents/{id}/people` | | 200 `Person[]` theo tên: thành viên project và người được mời đích danh **đã có tài khoản** có vai trò thực từ commenter, gồm cả mình. Cần commenter |
 | `GET /api/documents/{id}/threads` | | `{latestVersion: number, threads: Thread[]}`, ETag và 304 |
 | `POST /api/documents/{id}/threads` | `{id, commentId, versionId, anchor, suggestion?, body, mentionIds}` | 201 `Thread` |
 | `PATCH /api/threads/{id}` | `{resolved}` | `Thread` |
-| `POST /api/threads/{id}/accept?base=<versionId>` | multipart, field `file`: tài liệu đã áp dụng đề xuất | 201 `{version: Version, warnings: Warning[]}`. Chỉ admin, `base` bắt buộc |
-| `POST /api/threads/{id}/reject` | | 200 `Thread`. Chỉ admin |
+| `POST /api/threads/{id}/accept?base=<versionId>` | multipart, field `file`: tài liệu đã áp dụng đề xuất | 201 `{version: Version, warnings: Warning[]}`. Cần editor, `base` bắt buộc |
+| `POST /api/threads/{id}/reject` | | 200 `Thread`. Cần editor |
 | `POST /api/threads/{id}/comments` | `{id, body, mentionIds}` | 201 `Comment` |
 | `PATCH /api/comments/{id}` | `{body, mentionIds}` | `Comment` |
 | `DELETE /api/comments/{id}` | | 204 |
@@ -273,7 +331,8 @@ create table notifications (
 - Mở lại (bằng `PATCH` hoặc trả lời) thread bị từ chối thì xoá `decision`; thread đã chấp nhận giữ nguyên. Resolve thường không áp dụng đề xuất và không ghi `decision`.
 - Xoá comment mở thread mà thread còn trả lời thì `suggestion` và `decision` thành `null`.
 - Anchor: `exact` 1–2.000 đơn vị UTF-16 và không chỉ có khoảng trắng; `prefix`, `suffix` tối đa 64; `end - start` bằng độ dài UTF-16 của `exact`; không có NUL.
-- `mentionIds` của người không còn trong project bị bỏ qua.
+- `mentionIds` của người không có vai trò từ commenter trên tài liệu (gồm người rời project, viewer, người chỉ có link) bị bỏ qua, lọc bằng `FilterPeople` **sau** khi khoá project.
+- Quyền: đọc thread, tạo thread, trả lời, resolve, sửa và xoá comment của mình cần commenter; `accept`, `reject` cần editor; xoá comment của người khác cần owner. Trong transaction của `CreateThread`, `Reply`, `Edit`, `Delete` quyền được kiểm tra lại (`Access(tx, Commenter)`) ngay sau `Touch`.
 - Comment đã xoá không sửa được (404). Thread không còn comment nào chưa xoá thì bị xoá khỏi database.
 - Trả lời thread đã resolve thì mở lại trong cùng transaction.
 - Thông báo trong app ghi cùng transaction với comment (xem mục Thông báo). Email gửi riêng, theo cơ chế bên dưới.
@@ -283,13 +342,13 @@ create table notifications (
 
 - Email gộp theo nhóm `(user_id, document_id)` còn `email_done_at is null`. Nhóm đến hạn khi `max(email_after) <= now() - NOTIFY_DELAY` hoặc `min(email_after) <= now() - 5*NOTIFY_DELAY`.
 - Nhận việc trước, gửi sau, có thời hạn: dòng chờ gửi là `email_done_at is null and (email_claimed_until is null or email_claimed_until < now())`. `Claim` đặt `email_claimed_until = now() + 1 phút`, `email_tries + 1` và trả về mốc đó (cũng là dấu nhận của lượt gửi); gửi xong `Done` mới đặt `email_done_at`, chỉ với dòng còn mang đúng mốc. Không giữ transaction lúc gọi SMTP và không gửi trùng khi hai bản chạy chồng nhau lúc deploy. Process bị giết giữa lúc gửi thì hết mốc bản khác gửi lại: email đến muộn tối đa khoảng 1 phút, và trùng tối đa một lần (chỉ khi chết sau lúc nhà cung cấp nhận thư, trước lúc ghi database). `RecordComment` upsert đặt lại `email_claimed_until = null`, nên được mention lại lúc đang gửi vẫn có email mới.
-- Hạn 10 giây bao cả đọc nội dung lẫn gửi, ngắn hơn hẳn 1 phút giữ việc. Nội dung đọc lại sau khi nhận việc, chỉ lấy dòng chưa đọc, người nhận còn bật email (`memberships.email_enabled`), còn là thành viên và comment chưa xoá; không còn gì thì không gửi. Một mục: email như một comment (tiêu đề, đoạn trích, nội dung, link). Nhiều mục: tiêu đề `N thông báo mới trong "Tài liệu"`, mỗi mục có link riêng, tối đa 20 mục rồi ghi "và N thông báo khác".
+- Hạn 10 giây bao cả đọc nội dung lẫn gửi, ngắn hơn hẳn 1 phút giữ việc. Nội dung đọc lại sau khi nhận việc, chỉ lấy dòng chưa đọc, người nhận còn bật email (`memberships.email_enabled`, mặc định bật với người ngoài project), còn `document_role >= 2` và comment chưa xoá; không còn gì thì không gửi. Người ngoài project: đoạn đầu chỉ có `Tài liệu: X`, chân thư "Bạn nhận email này vì tài liệu được chia sẻ với bạn." (chưa có nút tắt). Một mục: email như một comment (tiêu đề, đoạn trích, nội dung, link). Nhiều mục: tiêu đề `N thông báo mới trong "Tài liệu"`, mỗi mục có link riêng, tối đa 20 mục rồi ghi "và N thông báo khác".
 - Gửi lỗi và `email_tries < 5`: `Release` trả lại hàng chờ (bỏ mốc giữ) với `email_after = now() + NOTIFY_DELAY * 2^email_tries`, chỉ với dòng còn mang đúng mốc. Đủ 5 lần thì bỏ, chỉ ghi log số lượng, không kèm nội dung. Việc trả lại chạy với `context.WithoutCancel`.
 - `Run` gửi mỗi `NOTIFY_DELAY/2` và dọn thông báo cũ lúc khởi động rồi mỗi giờ; chỉ chạy khi `NotifyDelay > 0`. `Close(ctx)` (gọi trong `App.Close` khi tắt server) chỉ chờ lượt đang gửi dở (một mutex bao lượt gửi), **không xả hàng chờ**: hàng chờ nằm trong database, bản chạy sau gửi tiếp, còn xả ngay trước SIGKILL là lúc dễ gửi trùng nhất. Khi `NotifyDelay == 0` (chỉ trong test) thì vẫn xả hết.
 
 ### Thứ tự khoá
 
-Project trước mọi khoá khác. `projects.Touch` là câu lệnh **đầu tiên** của transaction trong `CreateThread`, `Reply`, `comment.Edit`, `comment.Delete`, `AddVersion` (gồm cả `accept`, khoá tiếp `documents` rồi `threads`), `document.Create` và `document.Delete`; xoá tài khoản khoá các project của người dùng trước (theo id), rồi mới khoá `users`. Người được nhắc cũng được lọc **sau** khoá này, nên ai vừa bị xoá thì chỉ mất lượt nhắc, comment vẫn được lưu. Hệ quả: gửi lại comment cùng ID cũng cập nhật `projects.updated_at`. Nhận lời mời đúng lúc người mời hoặc người nhận xoá tài khoản vẫn có thể deadlock; PostgreSQL huỷ một bên, trả 500, thử lại được, không hỏng dữ liệu.
+Project trước mọi khoá khác (thứ tự: project, documents, threads, comments, users). `projects.Touch` là câu lệnh **đầu tiên** của transaction trong `CreateThread`, `Reply`, `comment.Edit`, `comment.Delete`, `AddVersion` (gồm cả `accept`, khoá tiếp `documents` rồi `threads`), `AddImage`, `document.Create`, `document.Delete` và mọi transaction chia sẻ (`AddShares`, `SetShareRole`, `RemoveShare`, `SetLinkRole`). Ngay sau `Touch` các transaction ghi **kiểm tra lại quyền** bằng `Access(tx, …)` (quyền có thể vừa bị gỡ giữa lúc kiểm tra đầu và lúc ghi; `Rename`, `Resolve`, `Reject` không kiểm tra lại, khoảng hở chỉ vài ms). Xoá tài khoản khoá các project của người dùng trước (theo id) rồi mới khoá `users`; `LockProjectsOf` khoá cả project mà người này **không** là thành viên nhưng có dữ liệu bị cascade hoặc đặt về null (tài liệu họ tạo, lời mời đích danh họ gửi hoặc nhận theo email, version họ upload, thread họ resolve, comment họ viết), nếu không thì xoá tài khoản và trả lời comment cùng lúc có thể deadlock. Người được nhắc cũng được lọc (`FilterPeople`) **sau** khoá này, nên ai vừa bị xoá thì chỉ mất lượt nhắc, comment vẫn được lưu. Hệ quả: gửi lại comment cùng ID cũng cập nhật `projects.updated_at`. Nhận lời mời đúng lúc người mời hoặc người nhận xoá tài khoản vẫn có thể deadlock; PostgreSQL huỷ một bên, trả 500, thử lại được, không hỏng dữ liệu.
 
 ## 6. Render
 
@@ -298,6 +357,7 @@ Response của `/render` luôn có: CSP theo SPEC mục 6.3, `Cache-Control: pri
 - Render chạy trong **tiến trình con** của chính binary (`render/isolate.go`): `init()` thấy `MARKO_RENDER_CHILD=1` thì đọc job gob từ stdin, render, ghi kết quả ra stdout rồi `os.Exit(0)`, nên server, `go run` và binary test đều tự gọi lại được mà không sửa `main.go`. Con chỉ nhận `MARKO_RENDER_CHILD=1` và `GOMAXPROCS=2`, không có `DATABASE_URL` hay khoá API; con hỏi từng ảnh qua `Embed` của cha, tự thoát khi vượt 1 GB hoặc sau 1 phút. `RenderIsolated(ctx, format, content, embed)` là đường duy nhất của code sản phẩm; `Render`/`RenderWith` chạy trong tiến trình chính, chỉ dùng cho test. Con bị giết khi ctx hết hạn hoặc client ngắt; chết bất thường thì chỉ log `format`, số byte và trạng thái thoát.
 - Hạn thời gian: `2 giây + 6 µs/byte` khi upload (`prepare`), gấp đôi cho `/render`, `/warnings` và thêm ảnh. Hết hạn, vượt bộ nhớ hoặc trang ra quá 64 MB: 400 `DOCUMENT_TOO_COMPLEX`; HTML lồng quá 512 cấp (`ErrTooDeep`): 400 cùng mã với message riêng. Response lỗi của `/render` xoá `ETag` và `Cache-Control`; version quá hạn khi mở được nhớ 10 phút (bộ nhớ) để lần sau trả 400 ngay.
 - `document/gate.go`: mỗi người một lượt, cả server một lượt cho upload và hai lượt cho mở tài liệu, chờ tối đa 20 giây (429 `RATE_LIMITED` nếu lượt trước của chính người đó chưa xong, 503 `BUSY` nếu hàng chung đầy). Ngân sách render 2 phút mỗi người mỗi giờ (khoá `render:<actor>`): giữ trước cả hạn rồi trả lại phần chưa dùng. Hàng đợi và ngân sách nằm trong bộ nhớ nên chỉ đúng với một instance.
+- **Khách mở tài liệu công khai** (mỗi lần mở là một tiến trình con): `meter = uuid.NewSHA1(NameSpaceURL, "guest:"+ip)` với `ip` là `X-Vercel-Forwarded-For` (khi `TRUST_PROXY`), rỗng thì IP kết nối; IP không được log hay lưu database. `gate.enter(ctx, user, slots...)` chiếm lần lượt các slot (hỏng giữa chừng thì trả ngược lại): khách chiếm `guests` (sức chứa **1**) rồi `reads`, nên chỉ chiếm tối đa 1 trong 2 lượt đọc, luôn còn một lượt cho người đã đăng nhập và tổng số tiến trình con không tăng; không deadlock vì chỉ khách lấy `guests` và luôn lấy trước `reads`. Ngân sách: mỗi meter 2 phút/giờ (`render:<meter>`) và khoá chung `render-guests` **20 phút/giờ**. Khách hỏi `Allow("render-guests", 0, limit-1)` **trước** `gate.enter` (hết thì 429, nên IP giả không tạo thêm bộ đếm), vào gate rồi mới giữ cả hai khoá và trả phần dư; khoá thứ hai từ chối thì trả lại khoá thứ nhất. Người giả header `X-Vercel-Forwarded-For` chỉ làm cạn ngân sách của khách, không đụng thành viên. `RendererVersion` là `3` (đổi vì thêm `data-marko-img`).
 - Tô màu code dừng sau 256 KB code cộng dồn trong một tài liệu (phần sau hiện chữ thường). ID heading Markdown trùng không dò lại từ `-1` (nhớ hậu tố cuối), thứ tự ID không đổi. Thẻ void trong SVG và MathML mà có con (`<svg><link>chữ</link></svg>`) thì con được chuyển ra ngay sau thẻ thay vì làm `html.Render` lỗi.
 
 ```html
@@ -345,7 +405,7 @@ offsetsToRange(index, start: number, end: number): Range | null
 | { type: "marko:edit-command"; command: "bold" | "italic" | "undo" | "redo" | "link"; href: string }  // link + "" = bỏ link
 ```
 
-- Viewer vào chế độ sửa khi script của chính Marko có thuộc tính `data-marko-edit` (chỉ `mode=edit` thêm; file không giả được vì CSP và `data-marko-e` giả bị bỏ). Chỉ `PreviewFrame` của trình sửa HTML truyền `onEdit` vào `useViewerBridge`, nên trang đọc bỏ qua `marko:edit*` giả mạo. `marko:edit` tối đa 4 MB, `href` tối đa 2048 ký tự.
+- Viewer vào chế độ sửa khi script của chính Marko có thuộc tính `data-marko-edit` (chỉ `mode=edit` thêm; file không giả được vì CSP và `data-marko-e` giả bị bỏ). Chỉ trình sửa HTML truyền `onEdit`, nên bề mặt Xem bỏ qua `marko:edit*` giả mạo. Khi sửa, viewer vẫn gửi `marko:selection`, `marko:thread-click` và `marko:comment-shortcut`; link không mở. Anchor từ bản đang sửa được trang cha tính lại trên chữ render của version đã lưu (`editor/lib/anchors.ts`) trước khi gửi API; không tìm thấy nguyên văn thì không cho comment. `marko:edit` tối đa 4 MB, `href` tối đa 2048 ký tự.
 - Cha gửi với `targetOrigin` là `"*"` (iframe có origin rỗng) và chỉ gửi vào `contentWindow` của iframe đó. Iframe gửi với `targetOrigin` là `data-app-origin`.
 - Cha chỉ gửi anchor của thread đang mở cộng với bản nháp (`id: "draft"`), sau khi nhận `ready`. Thread đã resolve không cần tô nền.
 - Cha giới hạn: tối đa 500 heading, text cắt ở 200 ký tự, anchor kiểm tra như server.

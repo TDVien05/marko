@@ -10,16 +10,16 @@ import { Hint } from "@/components/Hint"
 import { PersonAvatar } from "@/components/PersonAvatar"
 import { errorMessage } from "@/lib/api"
 import { formatDateTime, formatRelative } from "@/lib/format"
-import type { Comment, Member } from "@/lib/types"
+import type { Comment, Person } from "@/lib/types"
 import { useDeleteComment, useEditComment } from "../api"
 import { activeMentionIds, newDraft } from "../lib/drafts"
 import { useDraft } from "../useDraft"
 import { CommentBody } from "./CommentBody"
 import { Composer } from "./Composer"
 
-type Props = { comment: Comment; docId: string; members: Member[]; meId: string; isAdmin: boolean; readOnly: boolean }
+type Props = { comment: Comment; docId: string; people: Person[]; meId: string; isAdmin: boolean; readOnly: boolean }
 
-export function CommentItem({ comment, docId, members, meId, isAdmin, readOnly }: Props) {
+export function CommentItem({ comment, docId, people, meId, isAdmin, readOnly }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const { draft, setDraft, clear } = useDraft(meId, docId, `edit:${comment.id}`)
   const [justOpened, setJustOpened] = useState(false) // khôi phục nháp thì không cướp focus
@@ -55,7 +55,7 @@ export function CommentItem({ comment, docId, members, meId, isAdmin, readOnly }
           {comment.editedAt && <Hint text={formatDateTime(comment.editedAt)}><span className="font-normal text-muted-foreground">· đã sửa</span></Hint>}
         </ItemTitle>
         {editing && draft ? (
-          <Composer label="Sửa comment" value={draft.text} mentions={draft.mentions} members={members} autoFocus={justOpened || undefined} submitLabel="Lưu"
+          <Composer label="Sửa comment" value={draft.text} mentions={draft.mentions} people={people} autoFocus={justOpened || undefined} submitLabel="Lưu"
             onChange={(text, mentions) => setDraft({ ...draft, text, mentions })} onSubmit={save} onCancel={() => { clear(); edit.reset() }}
             submitting={edit.isPending} error={edit.isError ? errorMessage(edit.error) : null} />
         ) : <CommentBody body={comment.body} mentions={comment.mentions} />}

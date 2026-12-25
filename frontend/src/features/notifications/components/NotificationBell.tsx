@@ -81,7 +81,7 @@ export function NotificationBell() {
                         {notificationText(n)}
                       </span>
                       {n.excerpt && <span className="mt-1 line-clamp-2 block text-muted-foreground">“{n.excerpt}”</span>}
-                      <span className="mt-1 flex text-xs text-muted-foreground"><span className="truncate">{n.documentTitle} · {n.projectName}</span><span className="shrink-0 whitespace-pre"> · {formatRelative(n.createdAt)}</span></span>
+                      <span className="mt-1 flex text-xs text-muted-foreground"><span className="truncate">{[n.documentTitle, n.projectName].filter(Boolean).join(" · ")}</span><span className="shrink-0 whitespace-pre"> · {formatRelative(n.createdAt)}</span></span>
                     </span>
                   </Link>
                 </li>

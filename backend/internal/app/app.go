@@ -45,9 +45,9 @@ func New(cfg config.Config, pool *pgxpool.Pool, mailer mail.Mailer) (*App, error
 	members := member.NewService(pool)
 	projects := project.NewService(pool, members)
 	notifier := notification.NewService(pool, cfg, mailer)
-	docs := document.NewService(pool, members, projects, notifier, renderer, limiter)
+	docs := document.NewService(pool, members, projects, notifier, renderer, limiter, cfg, mailer)
 	invites := invitation.NewService(pool, members, cfg, mailer, limiter)
-	authSvc := auth.NewService(pool, cfg, mailer, runner, limiter, members, projects, invites)
+	authSvc := auth.NewService(pool, cfg, mailer, runner, limiter, members, projects, invites, docs)
 	go authSvc.RunCleanup(ctx)
 	if cfg.NotifyDelay > 0 {
 		go notifier.Run(ctx)
@@ -61,8 +61,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, mailer mail.Mailer) (*App, error
 	member.NewController(members).Register(mux, required)
 	project.NewController(projects).Register(mux, required)
 	invitation.NewController(invites).Register(mux, required, optional)
-	document.NewController(docs).Register(mux, required)
-	comment.NewController(comment.NewService(pool, members, docs, projects, notifier, limiter)).Register(mux, required)
+	document.NewController(docs).Register(mux, required, optional)
+	comment.NewController(comment.NewService(pool, docs, projects, notifier, limiter)).Register(mux, required)
 	notification.NewController(notifier).Register(mux, required)
 
 	mux.Handle("GET /api/health", httpx.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

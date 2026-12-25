@@ -90,31 +90,20 @@ func (Repository) Get(ctx context.Context, q db.DBTX, projectID, userID uuid.UUI
 	return scanMember(q.QueryRow(ctx, memberSelect+` and m.user_id=$2`, projectID, userID))
 }
 
-// Filter trả về những id trong ids còn là thành viên của project.
-func (Repository) Filter(ctx context.Context, q db.DBTX, projectID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	rows, err := q.Query(ctx, `select user_id from memberships where project_id=$1 and user_id = any($2)`, projectID, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-// LockProjectsOf khoá mọi project của user theo thứ tự id (cùng thứ tự khoá "project trước" ở mọi nơi).
+// LockProjectsOf khoá mọi project của user theo thứ tự id (cùng thứ tự khoá "project trước" ở mọi nơi), gồm cả project
+// mà user không là thành viên nhưng có dữ liệu bị cascade hoặc đặt về null khi xoá tài khoản (lời mời tài liệu, comment,
+// version): thiếu bước này, xoá tài khoản và trả lời comment cùng lúc có thể deadlock.
 func (Repository) LockProjectsOf(ctx context.Context, q db.DBTX, userID uuid.UUID) error {
-	rows, err := q.Query(ctx, `select p.id from projects p join memberships m on m.project_id=p.id
-		where m.user_id=$1 order by p.id for update of p`, userID)
+	rows, err := q.Query(ctx, `select p.id from projects p where p.created_by = $1 or p.id in (
+			select project_id from memberships where user_id = $1
+			union select project_id from documents where created_by = $1
+			union select d.project_id from documents d join document_shares s on s.document_id = d.id
+				where s.invited_by = $1 or s.email = (select email from users where id = $1)
+			union select d.project_id from documents d join document_versions v on v.document_id = d.id where v.uploaded_by = $1
+			union select d.project_id from documents d join threads t on t.document_id = d.id where t.resolved_by = $1
+			union select d.project_id from documents d join threads t on t.document_id = d.id
+				join comments c on c.thread_id = t.id where c.author_id = $1
+		) order by p.id for update of p`, userID)
 	if err != nil {
 		return err
 	}

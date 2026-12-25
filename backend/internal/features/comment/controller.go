@@ -107,7 +107,7 @@ func (c *Controller) accept(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	actor := httpx.Actor(r).ID
-	if _, err := c.svc.adminThread(r.Context(), actor, id); err != nil { // trước khi đọc body, như upload
+	if _, err := c.svc.editorThread(r.Context(), actor, id); err != nil { // trước khi đọc body, như upload
 		return err
 	}
 	base, err := document.BaseVersion(r)

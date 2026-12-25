@@ -78,6 +78,10 @@ func (s *Service) build(rows []mailRow) (mail.Message, error) {
 		Paragraphs: []string{"Project: " + first.ProjectName + " · Tài liệu: " + first.DocTitle},
 		Footer:     "Bạn có thể tắt email thông báo của project này trong phần cài đặt project.",
 	}
+	if first.ProjectName == "" { // người nhận không thuộc project: được mời xem tài liệu này
+		c.Paragraphs = []string{"Tài liệu: " + first.DocTitle}
+		c.Footer = "Bạn nhận email này vì tài liệu được chia sẻ với bạn."
+	}
 	if len(rows) == 1 {
 		it := item(first)
 		c.Subject, c.Heading = it.Heading, it.Heading

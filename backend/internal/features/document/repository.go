@@ -86,20 +86,27 @@ func (Repository) GetVersion(ctx context.Context, q db.DBTX, id uuid.UUID) (Vers
 	return scanVersion(q.QueryRow(ctx, versionSelect+` where v.id=$1`, id))
 }
 
-func (Repository) ProjectOfDoc(ctx context.Context, q db.DBTX, docID uuid.UUID) (uuid.UUID, bool, error) {
-	var pid uuid.UUID
-	err := q.QueryRow(ctx, `select project_id from documents where id=$1`, docID).Scan(&pid)
+// Access: found=false khi tài liệu không tồn tại. actor là uuid.Nil với khách.
+func (Repository) Access(ctx context.Context, q db.DBTX, actor, docID uuid.UUID) (a Access, found bool, err error) {
+	err = q.QueryRow(ctx, `select d.project_id, p.name, d.link_role, document_role(d.id, $2), m.user_id is not null,
+			coalesce(m.role = 'admin', false) or exists (
+				select 1 from document_shares s join users u on u.email = s.email
+				where s.document_id = d.id and u.id = $2 and s.role = 'editor')
+		from documents d join projects p on p.id = d.project_id
+		left join memberships m on m.project_id = d.project_id and m.user_id = $2
+		where d.id = $1`, docID, actor).Scan(&a.ProjectID, &a.ProjectName, &a.LinkRole, &a.Role, &a.Member, &a.CanShare)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, false, nil
+		return a, false, nil
 	}
-	return pid, err == nil, err
+	return a, err == nil, err
 }
 
 func (Repository) VersionRef(ctx context.Context, q db.DBTX, id uuid.UUID) (*versionRef, error) {
 	var r versionRef
-	err := q.QueryRow(ctx, `select v.id, v.document_id, d.project_id, d.format, v.filename, v.number
+	err := q.QueryRow(ctx, `select v.id, v.document_id, d.project_id, d.format, v.filename, v.number,
+			v.number = (select max(number) from document_versions where document_id = v.document_id)
 		from document_versions v join documents d on d.id=v.document_id where v.id=$1`, id).
-		Scan(&r.ID, &r.DocID, &r.ProjectID, &r.Format, &r.Filename, &r.Number)
+		Scan(&r.ID, &r.DocID, &r.ProjectID, &r.Format, &r.Filename, &r.Number, &r.Latest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -204,4 +211,164 @@ func (Repository) Latest(ctx context.Context, q db.DBTX, docID uuid.UUID) (forma
 	err = q.QueryRow(ctx, `select d.format, v.number, v.content from documents d
 		join document_versions v on v.document_id=d.id where d.id=$1 order by v.number desc limit 1`, docID).Scan(&format, &number, &content)
 	return
+}
+
+// ProjectRole trả vai trò từ project của email này trên tài liệu (4 admin, 2 member, 0 không phải thành viên hoặc chưa có tài khoản).
+func (Repository) ProjectRole(ctx context.Context, q db.DBTX, docID uuid.UUID, email string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `select coalesce(max(case m.role when 'admin' then 4 else 2 end), 0)
+		from documents d join users u on u.email=$2
+		join memberships m on m.project_id=d.project_id and m.user_id=u.id where d.id=$1`, docID, email).Scan(&n)
+	return n, err
+}
+
+func (Repository) Title(ctx context.Context, q db.DBTX, docID uuid.UUID) (string, error) {
+	var t string
+	err := q.QueryRow(ctx, `select title from documents where id=$1`, docID).Scan(&t)
+	return t, err
+}
+
+func (Repository) UpsertShare(ctx context.Context, q db.DBTX, docID uuid.UUID, email, role string, by uuid.UUID) error {
+	_, err := q.Exec(ctx, `insert into document_shares (document_id,email,role,invited_by) values ($1,$2,$3,$4)
+		on conflict (document_id,email) do update set role=excluded.role, invited_by=excluded.invited_by, send_failed=false`,
+		docID, email, role, by)
+	return err
+}
+
+func (Repository) SetSendFailed(ctx context.Context, q db.DBTX, docID uuid.UUID, email string) error {
+	_, err := q.Exec(ctx, `update document_shares set send_failed=true where document_id=$1 and email=$2`, docID, email)
+	return err
+}
+
+// SetShareRole: false khi email không có trong danh sách.
+func (Repository) SetShareRole(ctx context.Context, q db.DBTX, docID uuid.UUID, email, role string) (bool, error) {
+	tag, err := q.Exec(ctx, `update document_shares set role=$3 where document_id=$1 and email=$2`, docID, email, role)
+	return tag.RowsAffected() == 1, err
+}
+
+func (Repository) DeleteShare(ctx context.Context, q db.DBTX, docID uuid.UUID, email string) error {
+	_, err := q.Exec(ctx, `delete from document_shares where document_id=$1 and email=$2`, docID, email)
+	return err
+}
+
+func (Repository) SetLinkRole(ctx context.Context, q db.DBTX, docID uuid.UUID, role string) error {
+	_, err := q.Exec(ctx, `update documents set link_role=$2 where id=$1`, docID, role)
+	return err
+}
+
+func (Repository) DeleteSharesByEmail(ctx context.Context, q db.DBTX, email string) error {
+	_, err := q.Exec(ctx, `delete from document_shares where email=$1`, email)
+	return err
+}
+
+func (Repository) Shares(ctx context.Context, q db.DBTX, docID uuid.UUID) ([]Share, error) {
+	rows, err := q.Query(ctx, `select s.email, s.role, u.id, u.name, u.avatar_url, s.send_failed, s.created_at
+		from document_shares s left join users u on u.email=s.email where s.document_id=$1 order by s.created_at, s.email`, docID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Share{}
+	for rows.Next() {
+		var s Share
+		var uid *uuid.UUID
+		var name, avatar *string
+		if err := rows.Scan(&s.Email, &s.Role, &uid, &name, &avatar, &s.SendFailed, &s.CreatedAt); err != nil {
+			return nil, err
+		}
+		s.Person = member.NewPerson(uid, name, avatar)
+		s.CreatedAt = s.CreatedAt.UTC()
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// ProjectMembers: thành viên project của tài liệu, không có email.
+func (Repository) ProjectMembers(ctx context.Context, q db.DBTX, docID uuid.UUID) ([]SharingMember, error) {
+	rows, err := q.Query(ctx, `select u.id, u.name, u.avatar_url, case m.role when 'admin' then 'owner' else 'commenter' end
+		from documents d join memberships m on m.project_id=d.project_id join users u on u.id=m.user_id
+		where d.id=$1 order by m.role, lower(u.name), u.id`, docID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SharingMember{}
+	for rows.Next() {
+		var m SharingMember
+		if err := rows.Scan(&m.ID, &m.Name, &m.AvatarURL, &m.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// mentionable: người có vai trò thực >= commenter, gồm thành viên project và người được mời đã có tài khoản.
+const mentionable = `select u.id, u.name, u.avatar_url from (
+		select m.user_id as id from memberships m join documents d on d.project_id = m.project_id where d.id = $1
+		union
+		select x.id from document_shares s join users x on x.email = s.email where s.document_id = $1
+	) c join users u on u.id = c.id
+	where document_role($1, u.id) >= 2`
+
+func (Repository) People(ctx context.Context, q db.DBTX, docID uuid.UUID) ([]member.Person, error) {
+	rows, err := q.Query(ctx, mentionable+` order by u.name, u.id`, docID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []member.Person{}
+	for rows.Next() {
+		var p member.Person
+		if err := rows.Scan(&p.ID, &p.Name, &p.AvatarURL); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (Repository) FilterPeople(ctx context.Context, q db.DBTX, docID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.Query(ctx, mentionable+` and u.id = any($2)`, docID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		var avatar *string
+		if err := rows.Scan(&id, &name, &avatar); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// Shared: tài liệu được mời đích danh tới tài khoản này, bỏ tài liệu của project mà họ là thành viên.
+func (Repository) Shared(ctx context.Context, q db.DBTX, userID uuid.UUID) ([]SharedDoc, error) {
+	rows, err := q.Query(ctx, `select d.id, d.project_id, d.title, d.format, document_role(d.id, me.id), i.id, i.name, i.avatar_url, s.created_at, d.updated_at
+		from users me join document_shares s on s.email=me.email join documents d on d.id=s.document_id
+		left join users i on i.id=s.invited_by
+		where me.id=$1 and not exists (select 1 from memberships m where m.project_id=d.project_id and m.user_id=me.id)
+		order by s.created_at desc, d.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SharedDoc{}
+	for rows.Next() {
+		var d SharedDoc
+		var uid *uuid.UUID
+		var name, avatar *string
+		if err := rows.Scan(&d.ID, &d.ProjectID, &d.Title, &d.Format, &d.Role, &uid, &name, &avatar, &d.SharedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		d.SharedBy = member.NewPerson(uid, name, avatar)
+		d.SharedAt, d.UpdatedAt = d.SharedAt.UTC(), d.UpdatedAt.UTC()
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }

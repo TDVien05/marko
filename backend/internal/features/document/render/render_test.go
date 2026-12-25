@@ -508,7 +508,7 @@ func TestImageKey(t *testing.T) {
 	}
 }
 
-// Ảnh nhúng bằng data: thay đúng src; mọi byte khác của trang giữ nguyên.
+// Ảnh nhúng bằng data: thay đúng src và thêm data-marko-img; mọi byte khác của trang giữ nguyên.
 func TestMarkdownEmbedChangesOnlyImgSrc(t *testing.T) {
 	r := newTestRenderer(t)
 	src := "# Tiêu đề\n\n![minh hoạ](a.png) chữ <b>đậm</b>\n\n```go\nx := \"![no](a.png)\"\n```\n\n- [x] xong\n"
@@ -527,6 +527,7 @@ func TestMarkdownEmbedChangesOnlyImgSrc(t *testing.T) {
 		t.Fatalf("bản không nhúng thiếu src gốc: %s", plain.HTML)
 	}
 	want := strings.Replace(plain.HTML, `src="a.png"`, `src="`+uri+`"`, 1)
+	want = strings.Replace(want, `alt="minh hoạ">`, `alt="minh hoạ" data-marko-img="a.png">`, 1)
 	if embedded.HTML != want {
 		t.Errorf("trang nhúng khác ngoài src ảnh:\n got %s\nwant %s", embedded.HTML, want)
 	}

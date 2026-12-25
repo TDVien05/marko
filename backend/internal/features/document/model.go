@@ -31,7 +31,73 @@ type Version struct {
 
 type DocDetail struct {
 	Doc
-	Versions []Version `json:"versions"`
+	Versions []Version          `json:"versions"`
+	Role     Role               `json:"role"`
+	CanShare bool               `json:"canShare"`
+	LinkRole string             `json:"linkRole"`
+	Project  *member.ProjectRef `json:"project"` // nil khi người gọi không phải thành viên project
+}
+
+// Role là vai trò thực của một người trên một tài liệu (lớn nhất của project, lời mời và link). Số khớp hàm SQL document_role.
+type Role int
+
+const (
+	None Role = iota
+	Viewer
+	Commenter
+	Editor
+	Owner
+)
+
+var roleNames = [...]string{"none", "viewer", "commenter", "editor", "owner"}
+
+func (r Role) String() string { return roleNames[r] }
+
+func (r Role) MarshalJSON() ([]byte, error) { return []byte(`"` + r.String() + `"`), nil }
+
+// Access là kết quả kiểm tra quyền trên một tài liệu.
+type Access struct {
+	ProjectID   uuid.UUID
+	ProjectName string
+	Role        Role
+	Member      bool // là thành viên project
+	CanShare    bool
+	LinkRole    string
+}
+
+type Share struct {
+	Email      string         `json:"email"`
+	Role       string         `json:"role"`
+	Person     *member.Person `json:"person"`
+	SendFailed bool           `json:"sendFailed"`
+	CreatedAt  time.Time      `json:"createdAt"`
+}
+
+type SharingMember struct {
+	member.Person
+	Role string `json:"role"` // owner (admin project) hoặc commenter (member); không có email
+}
+
+type Sharing struct {
+	LinkRole string          `json:"linkRole"`
+	Members  []SharingMember `json:"members"`
+	Shares   []Share         `json:"shares"`
+}
+
+type ShareResult struct {
+	Email  string `json:"email"`
+	Status string `json:"status"` // sent, invalid, already_member, send_failed
+}
+
+type SharedDoc struct {
+	ID        uuid.UUID      `json:"id"`
+	ProjectID uuid.UUID      `json:"projectId"`
+	Title     string         `json:"title"`
+	Format    string         `json:"format"`
+	Role      Role           `json:"role"`
+	SharedBy  *member.Person `json:"sharedBy"`
+	SharedAt  time.Time      `json:"sharedAt"`
+	UpdatedAt time.Time      `json:"updatedAt"`
 }
 
 type UploadResult struct {
@@ -69,4 +135,5 @@ type versionRef struct {
 	Format    string
 	Filename  string
 	Number    int
+	Latest    bool // là version mới nhất của tài liệu
 }

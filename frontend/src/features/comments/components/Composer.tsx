@@ -9,7 +9,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 import { PersonAvatar } from "@/components/PersonAvatar"
 import { codePointLength } from "@/lib/format"
-import type { Member } from "@/lib/types"
+import type { Person } from "@/lib/types"
 import type { MentionRef } from "../lib/drafts"
 
 export const MAX_BODY = 5000
@@ -23,7 +23,7 @@ type Props = {
   value: string
   mentions: MentionRef[]
   onChange: (text: string, mentions: MentionRef[]) => void
-  members: Member[]
+  people: Person[]
   onSubmit: () => void
   onCancel?: () => void
   submitting?: boolean
@@ -33,7 +33,7 @@ type Props = {
   placeholder?: string
 }
 
-export function Composer({ label, value, mentions, onChange, members, onSubmit, onCancel, submitting, error, submitLabel = "Gửi", autoFocus, placeholder }: Props) {
+export function Composer({ label, value, mentions, onChange, people, onSubmit, onCancel, submitting, error, submitLabel = "Gửi", autoFocus, placeholder }: Props) {
   const uid = useId()
   const ref = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
@@ -52,8 +52,8 @@ export function Composer({ label, value, mentions, onChange, members, onSubmit, 
   const candidates = useMemo(() => {
     if (!trigger) return []
     const q = fold(trigger.query)
-    return members.filter((m) => fold(m.name).includes(q) || fold(m.email.split("@")[0]).startsWith(q)).slice(0, 8)
-  }, [trigger, members])
+    return people.filter((m) => fold(m.name).includes(q)).slice(0, 8)
+  }, [trigger, people])
   const open = trigger !== null && candidates.length > 0 && !submitting
 
   useLayoutEffect(() => {
@@ -82,7 +82,7 @@ export function Composer({ label, value, mentions, onChange, members, onSubmit, 
     setTrigger({ start: at, query })
   }
 
-  function pick(m: Member) {
+  function pick(m: Person) {
     if (submitting || !trigger || !ref.current) return
     const pos = ref.current.selectionStart ?? value.length
     const insert = `@${m.name} `
@@ -161,7 +161,7 @@ export function Composer({ label, value, mentions, onChange, members, onSubmit, 
                 {candidates.map((m) => (
                   <CommandItem key={m.id} value={m.id} onSelect={() => pick(m)} className="min-h-11 cursor-pointer data-[selected=true]:font-medium sm:min-h-9">
                     <PersonAvatar name={m.name} url={m.avatarUrl} className="size-6" />
-                    <span className="min-w-0"><span className="block truncate">{m.name}</span><span className="block truncate text-xs font-normal text-muted-foreground">{m.email}</span></span>
+                    <span className="min-w-0 truncate">{m.name}</span>
                   </CommandItem>
                 ))}
               </CommandGroup>

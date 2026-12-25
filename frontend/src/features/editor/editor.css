@@ -69,3 +69,8 @@
   .doc-editor h3 { font-size: 1.15rem; }
   .doc-editor :is(th, td) { padding: 0.4em 0.65em; }
 }
+
+/* Đoạn đã comment, màu như trang đọc (viewer.ts) nhưng thêm gạch chân để không chỉ dựa vào màu */
+.doc-editor .marko-thread { background-color: rgba(250, 204, 21, .38); text-decoration: underline; text-decoration-color: #a16207; text-decoration-thickness: 1px; }
+.doc-editor .marko-active { background-color: rgba(250, 204, 21, .75); text-decoration: underline; text-decoration-color: #854d0e; text-decoration-thickness: 2px; }
+.doc-editor .marko-draft { background-color: rgba(96, 165, 250, .4); text-decoration: underline dashed; text-decoration-color: #1d4ed8; text-decoration-thickness: 2px; }
