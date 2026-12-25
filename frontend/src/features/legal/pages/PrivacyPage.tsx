@@ -16,8 +16,9 @@ export function PrivacyPage() {
           <li><strong>Nội dung:</strong> project, tài liệu, ảnh kèm theo và các version bạn upload, comment, lượt nhắc tên, thời điểm tạo và sửa.</li>
           <li><strong>Thông báo:</strong> ai đã nhắc bạn, trả lời hoặc upload version mới, trên tài liệu nào, cùng trạng thái bạn đã đọc hay chưa. Đoạn trích đầu comment được hiện lại trong thông báo và email.</li>
           <li><strong>Lời mời:</strong> email của người được mời, vai trò và người mời, kể cả khi người đó chưa có tài khoản.</li>
+          <li><strong>Chia sẻ tài liệu:</strong> email của người được mời xem một tài liệu, vai trò và người mời, kể cả khi người đó chưa có tài khoản. Khi bật “Bất kỳ ai có đường liên kết”, ai có link đều thấy nội dung tài liệu, kể cả người chưa đăng nhập.</li>
           <li><strong>Phiên đăng nhập:</strong> mã phiên và mã trong link đăng nhập, chỉ lưu dưới dạng đã băm.</li>
-          <li><strong>Địa chỉ IP:</strong> dùng trong bộ nhớ tạm khoảng một giờ khi bạn yêu cầu link đăng nhập, để chống gửi quá nhiều. Marko không lưu IP vào database. Nhà cung cấp hạ tầng có thể ghi nhật ký kết nối riêng.</li>
+          <li><strong>Địa chỉ IP:</strong> dùng trong bộ nhớ tạm khoảng một giờ khi bạn yêu cầu link đăng nhập hoặc khi khách mở tài liệu công khai, để chống gửi quá nhiều. Marko không lưu IP vào database. Nhà cung cấp hạ tầng có thể ghi nhật ký kết nối riêng.</li>
         </ul>
       </Section>
 
@@ -29,6 +30,7 @@ export function PrivacyPage() {
       <Section title="3. Ai xem được dữ liệu của bạn">
         <ul>
           <li><strong>Thành viên cùng project</strong> thấy tên, email, ảnh đại diện, tài liệu và comment của bạn trong project đó.</li>
+          <li><strong>Người có quyền bình luận</strong> trên một tài liệu thấy tên và ảnh đại diện của những người đã bình luận ở đó.</li>
           <li><strong>Người vận hành Marko</strong> có thể truy cập database khi cần vận hành, sửa lỗi hoặc xử lý yêu cầu của bạn.</li>
           <li><strong>Railway</strong> cung cấp máy chủ và database.</li>
           <li><strong>Resend</strong> gửi email đăng nhập, lời mời và thông báo. Email thông báo có thể chứa nội dung comment và đoạn văn được trích.</li>
@@ -56,7 +58,7 @@ export function PrivacyPage() {
           <li>Tài liệu và comment được giữ cho đến khi bị xóa. Khi quản trị viên xóa tài liệu hoặc project, mọi version và comment bên trong cũng bị xóa.</li>
           <li>Khi bạn xóa một comment, nội dung của nó bị xóa khỏi database. Email thông báo đã gửi thì không thu hồi được.</li>
           <li>Khi bạn rời project, comment của bạn vẫn ở lại project đó.</li>
-          <li>Link đăng nhập hết hạn sau 15 phút, lời mời hết hạn sau 7 ngày. Email của lời mời được giữ cho đến khi lời mời bị thu hồi, project bị xóa hoặc người nhận xóa tài khoản. Khi bạn xóa tài khoản, mọi lời mời gửi tới email của bạn cũng bị xóa.</li>
+          <li>Link đăng nhập hết hạn sau 15 phút, lời mời hết hạn sau 7 ngày. Email của lời mời được giữ cho đến khi lời mời bị thu hồi, project bị xóa hoặc người nhận xóa tài khoản. Khi bạn xóa tài khoản, mọi lời mời và quyền chia sẻ tài liệu gửi tới email của bạn cũng bị xóa.</li>
         </ul>
         <p>Bản sao lưu, nếu có, có thể còn giữ dữ liệu đã xóa thêm một thời gian.</p>
       </Section>

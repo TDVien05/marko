@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 )
 
@@ -84,6 +85,9 @@ func SecurityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", appCSP)
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
+		if p := r.URL.Path; strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/p/") {
+			h.Set("X-Robots-Tag", "noindex") // tài liệu có thể mở bằng link, không cho máy tìm kiếm lập chỉ mục
+		}
 		next.ServeHTTP(w, r)
 	})
 }

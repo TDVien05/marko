@@ -4,8 +4,9 @@ import type { NotificationList } from "@/lib/types"
 
 export const notificationsKey = ["notifications"] as const
 
-export const useNotifications = () =>
+export const useNotifications = (enabled = true) =>
   useQuery({
+    enabled,
     queryKey: notificationsKey,
     queryFn: () => get<NotificationList>("/api/notifications"),
     refetchInterval: 30_000,

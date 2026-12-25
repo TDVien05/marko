@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"marko/internal/features/document"
 	"marko/internal/features/invitation"
 	"marko/internal/features/member"
 	"marko/internal/features/project"
@@ -46,11 +47,12 @@ type Service struct {
 	members  *member.Service
 	projects *project.Service
 	invites  *invitation.Service
+	docs     *document.Service
 }
 
 func NewService(pool *pgxpool.Pool, cfg config.Config, mailer mail.Mailer, runner *bg.Runner, lim *ratelimit.Limiter,
-	members *member.Service, projects *project.Service, invites *invitation.Service) *Service {
-	return &Service{pool: pool, cfg: cfg, mailer: mailer, bg: runner, limiter: lim, members: members, projects: projects, invites: invites}
+	members *member.Service, projects *project.Service, invites *invitation.Service, docs *document.Service) *Service {
+	return &Service{pool: pool, cfg: cfg, mailer: mailer, bg: runner, limiter: lim, members: members, projects: projects, invites: invites, docs: docs}
 }
 
 // SafeNext chỉ nhận đường dẫn nội bộ: một "/" đầu, không có "//", "\" hay ký tự điều khiển.
@@ -280,6 +282,9 @@ func (s *Service) DeleteAccount(ctx context.Context, p httpx.Principal, confirmE
 			return err
 		}
 		if err := s.invites.DeleteByEmail(ctx, tx, email); err != nil {
+			return err
+		}
+		if err := s.docs.DeleteSharesByEmail(ctx, tx, email); err != nil {
 			return err
 		}
 		if err := s.repo.DeleteLoginTokensByEmail(ctx, tx, email); err != nil {

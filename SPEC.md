@@ -15,7 +15,6 @@ Marko là web app để một nhóm đọc và góp ý trên tài liệu Markdow
 ### Ngoài phạm vi MVP
 
 - Nhiều người cùng gõ một lúc, con trỏ realtime của nhiều người.
-- Link công khai cho người không có tài khoản.
 - Thư mục lồng nhau, tìm kiếm toàn văn, tích hợp GitHub/Slack.
 - Thanh toán, gói cước, workspace/tổ chức.
 
@@ -53,12 +52,37 @@ Vai trò tính theo từng project. Người tạo project tự động là admi
 
 \* Project luôn phải có ít nhất một admin. Admin cuối cùng không thể rời, tự hạ quyền hay bị xoá.
 
+### Quyền theo tài liệu
+
+Ngoài project, từng tài liệu có thể được chia sẻ riêng (DOC-11, DOC-12). Trên một tài liệu có bốn vai trò, xếp từ thấp lên cao: **viewer < commenter < editor < owner**. Vai trò thực của một người là vai trò **lớn nhất** trong ba nguồn:
+
+| Nguồn | Cho vai trò |
+|---|---|
+| Project | admin: `owner`; member: `commenter` |
+| Mời đích danh (email trùng email tài khoản) | `viewer`, `commenter` hoặc `editor` |
+| Đường liên kết (`link_role`) | như đã đặt; người **chưa đăng nhập** chỉ được tối đa `viewer` |
+
+| Hành động | viewer | commenter | editor | owner |
+|---|:-:|:-:|:-:|:-:|
+| Xem và tải **bản mới nhất** | Có | Có | Có | Có |
+| Xem và tải version cũ, xem thread | Không | Có | Có | Có |
+| Tạo thread, trả lời, resolve, @mention, sửa và xoá comment của mình | Không | Có | Có | Có |
+| Xoá comment của người khác | Không | Không | Không | Có |
+| Đổi tên, upload version, ảnh, sửa trên web, chấp nhận hoặc từ chối đề xuất | Không | Không | Có | Có |
+| Xoá tài liệu | Không | Không | Không | Có |
+| Chia sẻ (mời đích danh, đặt quyền đường liên kết) | Không | Không | Chỉ khi được mời đích danh | Có |
+
+Người xem (viewer) không thấy ai đã upload hay sửa và không thấy số thread. Editor nhờ đường liên kết không chia sẻ được. Editor được mời đích danh chia sẻ được, kể cả đổi hoặc gỡ quyền của chính mình. Gỡ ai khỏi project **không** gỡ quyền mời đích danh của họ ở từng tài liệu.
+
+Các thao tác ở project (danh sách tài liệu, upload tài liệu mới, mời thành viên, cài đặt) vẫn chỉ theo bảng trên.
+
 **Nguyên tắc bắt buộc:**
 
 - Server kiểm tra quyền ở mọi request. Ẩn nút trên giao diện không được tính là kiểm tra quyền.
-- Người ngoài truy cập tài nguyên của project nhận `404`, không phải `403`, để không lộ việc tài nguyên có tồn tại.
-- Thành viên thiếu quyền nhận `403`.
-- Người bị xoá khỏi project mất quyền ngay ở request kế tiếp. Comment của họ được giữ lại.
+- Người đã đăng nhập mà không có vai trò nào trên tài nguyên nhận `404`, không phải `403`, để không lộ việc tài nguyên có tồn tại.
+- Người có vai trò nhưng thiếu quyền nhận `403`.
+- Người **chưa đăng nhập** luôn nhận cùng một `401` khi mở tài liệu mà họ không xem được, dù tài liệu không tồn tại, bị hạn chế hay thiếu quyền: không lộ gì, và trang đọc dẫn tới đăng nhập. Ngoại lệ: ID sai định dạng vẫn là `404`. Chỉ ba endpoint đọc (chi tiết tài liệu, render, tải về) mở cho khách, và chỉ khi tài liệu có đường liên kết.
+- Người bị xoá khỏi project hoặc bị gỡ quyền mời mất quyền ngay ở request kế tiếp, kể cả request `If-None-Match` đúng. Comment của họ được giữ lại.
 
 ## 4. Yêu cầu chức năng
 
@@ -114,12 +138,14 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | DOC-2 | P0 | File phải là UTF-8 hợp lệ và không rỗng. File lỗi bị từ chối riêng, không ảnh hưởng file khác trong cùng lần upload |
 | DOC-3 | P0 | Tiêu đề lấy theo thứ tự: `title` trong frontmatter (Markdown; khối giữa hai dòng `---` đầu file chỉ là frontmatter khi dòng đầu không trống và mọi dòng không thụt lề đều là `key:`, `- mục` hoặc `# ghi chú`, còn lại là nội dung và vẫn được hiện) hoặc `<title>` (HTML) → H1 đầu tiên → tên file. Admin đổi được |
 | DOC-4 | P0 | Danh sách tài liệu hiện tiêu đề, loại file, số thread đang mở, người và thời điểm cập nhật |
-| DOC-5 | P0 | Admin upload version mới cho tài liệu có sẵn. Phải cùng loại file (Markdown hoặc HTML). Trùng tên file **không** tự ghi đè, admin phải chọn rõ "Upload version mới" |
-| DOC-6 | P0 | Thành viên xem và tải được mọi version. Version cũ chỉ đọc, chỉ hiện các thread tạo trên chính version đó |
-| DOC-7 | P0 | Admin xoá tài liệu sau khi xác nhận. Xoá vĩnh viễn, gồm mọi version và comment |
+| DOC-5 | P0 | Editor trở lên upload version mới cho tài liệu có sẵn. Phải cùng loại file (Markdown hoặc HTML). Trùng tên file **không** tự ghi đè, phải chọn rõ "Upload version mới" |
+| DOC-6 | P0 | Commenter trở lên xem và tải được mọi version; viewer chỉ xem và tải bản mới nhất. Version cũ chỉ đọc, chỉ hiện các thread tạo trên chính version đó |
+| DOC-7 | P0 | Owner (admin project) xoá tài liệu sau khi xác nhận. Xoá vĩnh viễn, gồm mọi version, comment và quyền đã mời |
 | DOC-8 | P0 | Sau khi upload, hiện cảnh báo nếu file có ảnh còn thiếu (đếm số file khác nhau, kèm tên), hai ảnh cùng tên file ở khác thư mục, script hoặc CSS đường dẫn tương đối (không tải được), hoặc script trong Markdown bị loại bỏ |
-| DOC-9 | P1 | Admin upload ảnh kèm tài liệu (PNG, JPEG, GIF, WebP, tối đa 2 MB mỗi ảnh, 7 MB và 50 ảnh mỗi tài liệu). Ảnh khớp với đường dẫn tương đối theo **tên file cuối**, không phân biệt hoa thường; thư mục bị bỏ qua. Ảnh gắn vào version mới nhất và version sau dùng lại được. Thay ảnh: upload ảnh trùng tên. File tải về không kèm ảnh. Đã làm |
+| DOC-9 | P1 | Editor trở lên upload ảnh kèm tài liệu (PNG, JPEG, GIF, WebP, tối đa 2 MB mỗi ảnh, 7 MB và 50 ảnh mỗi tài liệu). Ảnh khớp với đường dẫn tương đối theo **tên file cuối**, không phân biệt hoa thường; thư mục bị bỏ qua. Ảnh gắn vào version mới nhất và version sau dùng lại được. Thay ảnh: upload ảnh trùng tên. File tải về không kèm ảnh. Đã làm |
 | DOC-10 | P2 | So sánh khác biệt giữa hai version |
+| DOC-11 | P0 | Chia sẻ đích danh: owner, hoặc editor được mời đích danh, nhập 1–20 email và chọn `viewer`, `commenter` hoặc `editor`. Email tới được cả khi chưa có tài khoản: quyền gắn với **email**, nên tạo tài khoản đúng email đó là vào được ngay. Kết quả báo riêng từng email: đã gửi, sai định dạng, đã có quyền từ project, hoặc gửi lỗi. Mời lại email đã có thì đổi vai trò và gửi lại email. Đổi vai trò, gỡ quyền được ở hộp "Chia sẻ"; trang chủ có mục "Được chia sẻ với tôi" cho tài liệu của project mà mình không là thành viên |
+| DOC-12 | P0 | Đường liên kết chung: `restricted` (mặc định, mọi tài liệu sẵn có cũng vậy) hoặc ai có link đều mở được với vai trò `viewer`, `commenter` hoặc `editor`. Người **chưa đăng nhập** mở được tài liệu nhưng chỉ ở mức xem (bản mới nhất), không cần tài khoản; muốn bình luận hay sửa phải đăng nhập. Tắt link có hiệu lực ngay ở request kế tiếp |
 
 ### 4.5 Trang đọc
 
@@ -148,7 +174,7 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 | CMT-7 | P0 | Trả lời vào thread đã resolve thì tự mở lại thread |
 | CMT-8 | P0 | Sửa comment hiện nhãn "đã sửa". Xoá comment thì nội dung bị xoá thật, để lại dòng "Comment đã bị xoá" nếu thread còn comment khác. Thread không còn comment nào thì biến mất |
 | CMT-9 | P0 | Nội dung là văn bản thuần 1–5.000 ký tự, giữ xuống dòng, URL tự thành link |
-| CMT-10 | P0 | `@` gợi ý thành viên trong project |
+| CMT-10 | P0 | `@` gợi ý những người có vai trò từ commenter trở lên trên tài liệu: thành viên project và người được mời đích danh **đã có tài khoản**, tìm theo tên (không hiện email). Người chỉ có quyền xem hoặc chỉ có link không được nhắc |
 | CMT-11 | P0 | Thay đổi của người khác hiện ra trong khoảng 10 giây khi đang mở tab, không cần tải lại |
 | CMT-12 | P0 | Gửi lỗi thì giữ nguyên nội dung đang gõ và cho thử lại |
 | CMT-13 | P0 | Mỗi thread có link riêng, mở link là tới đúng thread |
@@ -158,10 +184,10 @@ Mức ưu tiên: **P0** cần cho MVP, **P1** làm ngay sau MVP, **P2** để sa
 
 | ID | Ưu tiên | Yêu cầu |
 |---|---|---|
-| NOTI-1 | P0 | Gửi email khi: được @mention, có trả lời trong thread mình từng tham gia, hoặc có thread mới trên tài liệu mình đã upload. Đề xuất sửa báo cho mọi admin của project |
+| NOTI-1 | P0 | Gửi email khi: được @mention, có trả lời trong thread mình từng tham gia, hoặc có thread mới trên tài liệu mình đã upload. Đề xuất sửa báo cho mọi admin của project. Chỉ người còn vai trò từ commenter trở lên trên tài liệu mới nhận; người ngoài project được mời đích danh cũng nhận |
 | NOTI-2 | P0 | Không gửi cho chính người thực hiện. Mỗi người có tối đa một thông báo cho một comment, dù khớp nhiều điều kiện. Email gộp theo (người nhận, tài liệu): nhiều thông báo trong khoảng `NOTIFY_DELAY` thành một email, mỗi mục có link riêng |
 | NOTI-3 | P0 | Email một mục gồm người viết, tên tài liệu, đoạn trích, nội dung và link tới thread. Email gộp có tiêu đề "N thông báo mới trong tài liệu" và liệt kê tối đa 20 mục |
-| NOTI-4 | P0 | Mỗi người tắt được email của từng project. Email lời mời và đăng nhập không bị ảnh hưởng |
+| NOTI-4 | P0 | Mỗi người tắt được email của từng project. Email lời mời và đăng nhập không bị ảnh hưởng. Người ngoài project (được mời đích danh) chưa có nút tắt: email của họ không nêu tên project và có chân thư "Bạn nhận email này vì tài liệu được chia sẻ với bạn." |
 | NOTI-5 | P1 | Hộp thông báo trong app (chuông): thông báo mention, trả lời, thread mới và version mới, đánh dấu đã đọc từng cái hoặc tất cả. Đã làm |
 | NOTI-6 | P1 | Báo cho người đã comment trong tài liệu khi có version mới. Còn thông báo version chưa đọc của tài liệu đó thì cập nhật nó thay vì thêm. Đã làm |
 
@@ -174,15 +200,14 @@ Yêu cầu EDIT-1 tới EDIT-14 và SUG-1 tới SUG-10 nằm ở [docs/EDITOR.md
 | Route | Nội dung |
 |---|---|
 | `/login` | Google, form gửi link qua email |
-| `/` | Chưa đăng nhập: trang giới thiệu. Đã đăng nhập: danh sách project, nút tạo project |
+| `/` | Chưa đăng nhập: trang giới thiệu. Đã đăng nhập: danh sách project, nút tạo project, mục "Được chia sẻ với tôi" (tài liệu được mời đích danh ở project mình không là thành viên) |
 | `/privacy`, `/terms` | Chính sách quyền riêng tư, điều khoản. Xem được khi chưa đăng nhập |
 | `/invite/[token]` | Xác nhận lời mời |
 | `/account` | Đổi tên hiển thị, xoá tài khoản |
 | `/p/[projectId]` | Danh sách tài liệu, vùng upload (admin) |
 | `/p/[projectId]/members` | Thành viên, lời mời đang chờ. Member chỉ xem danh sách thành viên |
 | `/p/[projectId]/settings` | Tên, mô tả, xoá project (admin); tắt email, rời project (mọi người) |
-| `/p/[projectId]/d/[docId]` | Trang đọc. Tham số `?v=3` chọn version, `?thread=<id>` mở thread |
-| `/p/[projectId]/d/[docId]/edit` | Trình sửa tài liệu, chỉ admin |
+| `/p/[projectId]/d/[docId]` | Trang đọc, mở được khi chưa đăng nhập nếu tài liệu có đường liên kết. Editor sửa ngay tại đây (menu "Chế độ: Chỉnh sửa / Xem"). Tham số `?v=3` chọn version, `?thread=<id>` mở thread. Chưa đăng nhập mà không xem được thì chuyển tới đăng nhập |
 
 **Trang đọc trên desktop (từ 1024px)**
 
@@ -363,9 +388,27 @@ create table documents (
   format       text not null check (format in ('markdown', 'html')),
   created_by   uuid references users on delete set null,
   created_at   timestamptz not null default now(),
-  updated_at   timestamptz not null default now()
+  updated_at   timestamptz not null default now(),
+  link_role    text not null default 'restricted'   -- quyền của đường liên kết
+    check (link_role in ('restricted', 'viewer', 'commenter', 'editor'))
 );
 create index on documents (project_id, updated_at desc);
+
+-- Mời đích danh theo email, kể cả email chưa có tài khoản. Xoá tài khoản thì xoá các dòng theo email.
+create table document_shares (
+  document_id uuid not null references documents on delete cascade,
+  email       text not null check (email = lower(email)),
+  role        text not null check (role in ('viewer', 'commenter', 'editor')),
+  invited_by  uuid references users on delete set null,
+  send_failed boolean not null default false,
+  created_at  timestamptz not null default now(),
+  primary key (document_id, email)
+);
+create index document_shares_email on document_shares (email);
+
+-- document_role(doc, usr): nơi DUY NHẤT tính vai trò thực trên tài liệu, trả 0 không có quyền, 1 viewer,
+-- 2 commenter, 3 editor, 4 owner (null nếu tài liệu không tồn tại). Là lớn nhất của project, lời mời và link;
+-- usr không có trong users (khách) thì link chỉ cho xem. Nằm trong SQL vì thông báo cũng cần mà không import được feature document.
 
 create table document_versions (
   id           uuid primary key,
@@ -451,8 +494,9 @@ create table notifications (
 - **Tạo project:** tạo `projects` và membership admin cùng lúc.
 - **Nhận lời mời:** khoá dòng lời mời, kiểm tra hạn và email, tạo membership, ghi `accepted_at`.
 - **Nhận lời mời trong app:** như trên nhưng tìm theo `id` và email của người đang đăng nhập.
-- **Thông báo:** ghi trong cùng transaction với comment hoặc version; mỗi người một dòng cho một comment.
-- **Xoá tài khoản:** khoá các project của mình (theo id) rồi khoá dòng user, tính lại project chỉ mình là admin, rồi xoá. Mọi transaction khác khoá project trước mọi thứ khác (`projects.Touch` là câu lệnh đầu).
+- **Thông báo:** ghi trong cùng transaction với comment hoặc version; mỗi người một dòng cho một comment, chỉ cho người có `document_role >= 2`.
+- **Chia sẻ (mời, đổi vai trò, gỡ quyền, đặt link):** mở đầu bằng `projects.Touch`, kiểm tra lại quyền chia sẻ rồi mới ghi; email chỉ gửi sau khi commit. Lưu version, ảnh, comment, xoá tài liệu cũng kiểm tra lại quyền sau `Touch`: quyền vừa bị gỡ trong lúc render thì không ghi gì.
+- **Xoá tài khoản:** khoá các project của mình (theo id, gồm cả project mình không là thành viên nhưng có dữ liệu bị cascade như lời mời tài liệu, comment, version) rồi khoá dòng user, xoá các lời mời đích danh theo email, tính lại project chỉ mình là admin, rồi xoá. Mọi transaction khác khoá project trước mọi thứ khác (`projects.Touch` là câu lệnh đầu).
 - **Đổi vai trò, xoá thành viên, rời project:** khoá dòng `projects` rồi mới đếm admin. Nếu không, hai admin rời cùng lúc sẽ để lại project không có admin.
 - **Upload version mới:** khoá dòng `documents` rồi lấy số version kế tiếp. Lưu từ trình sửa thì kiểm tra thêm version gốc sau khi khoá.
 - **Chấp nhận đề xuất:** tạo version và đánh dấu thread cùng lúc.
@@ -460,7 +504,7 @@ create table notifications (
 
 ## 8. API
 
-JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng nhập. Endpoint xác thực và cấu trúc JSON nằm trong docs/ARCHITECTURE.md.
+JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng nhập, trừ ba endpoint đọc có ghi "Khách+link" ở cột Quyền. "Vai trò" ở cột Quyền là vai trò thực trên tài liệu (mục 3). Endpoint xác thực và cấu trúc JSON nằm trong docs/ARCHITECTURE.md. "Chia sẻ được" là owner hoặc editor được mời đích danh.
 
 | Method và path | Quyền | Mô tả |
 |---|---|---|
@@ -488,33 +532,40 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 | `POST /api/notifications/read` | Đăng nhập | Đánh dấu đã đọc theo `ids` hoặc `upTo` |
 | `GET /api/projects/:id/documents` | Member | Danh sách tài liệu |
 | `POST /api/projects/:id/documents` | Admin | Upload **một** file. Client gọi một lần cho mỗi file |
-| `GET /api/documents/:id` | Member | Metadata và danh sách version |
-| `PATCH /api/documents/:id` | Admin | Đổi tiêu đề |
-| `DELETE /api/documents/:id` | Admin | Xoá |
-| `POST /api/documents/:id/versions` | Admin | Upload version mới. `?base=<versionId>` khi lưu từ trình sửa: 409 nếu đã có version mới hơn |
-| `POST /api/documents/:id/preview` | Admin | Tạo bản xem trước, `?mode=view` hoặc `edit` |
-| `GET /api/previews/:id/render` | Admin đã tạo | HTML của bản xem trước cho iframe |
-| `POST /api/documents/:id/images` | Admin | Upload **một** ảnh (field `file`) cho version mới nhất. Trả `{warnings}` còn lại. 415 nếu không phải PNG, JPEG, GIF, WebP (xét theo nội dung); 413 nếu quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB; 400 nếu tài liệu không dùng ảnh tên này, tên trùng thư mục hoặc quá 50 ảnh |
-| `GET /api/documents/:id/warnings` | Admin | Cảnh báo của version mới nhất, tính theo ảnh đã có |
-| `GET /api/versions/:id/render` | Member | HTML cho iframe |
-| `GET /api/versions/:id/download` | Member | File gốc, luôn là `attachment` |
-| `GET /api/documents/:id/threads` | Member | Mọi thread và comment, hỗ trợ ETag cho polling |
-| `POST /api/documents/:id/threads` | Member | Tạo thread và comment đầu, có thể kèm đề xuất sửa |
-| `PATCH /api/threads/:id` | Member | `{ "resolved": true }` hoặc `false` |
-| `POST /api/threads/:id/accept` | Admin | Chấp nhận đề xuất: lưu file đã sửa thành version mới |
-| `POST /api/threads/:id/reject` | Admin | Từ chối đề xuất |
-| `POST /api/threads/:id/comments` | Member | Trả lời |
-| `PATCH /api/comments/:id` | Tác giả | Sửa |
-| `DELETE /api/comments/:id` | Tác giả hoặc admin | Xoá |
+| `GET /api/documents/shared` | Đăng nhập | Tài liệu được mời đích danh tới email của tôi mà tôi không là thành viên project, `sharedAt` giảm dần |
+| `GET /api/documents/:id` | viewer, Khách+link | Metadata, danh sách version, `role`, `canShare`, `linkRole`, `project` (null nếu không là thành viên). Viewer chỉ thấy version mới nhất và không thấy người sửa |
+| `PATCH /api/documents/:id` | editor | Đổi tiêu đề |
+| `DELETE /api/documents/:id` | owner | Xoá |
+| `GET /api/documents/:id/people` | commenter | Người nhắc được: thành viên project và người được mời đã có tài khoản (vai trò thực từ commenter), theo tên |
+| `GET /api/documents/:id/sharing` | chia sẻ được | `{linkRole, members (không có email), shares}` |
+| `POST /api/documents/:id/shares` | chia sẻ được | `{emails, role}` (1–20 email), trả `{results}` từng email: `sent`, `invalid`, `already_member`, `send_failed`. Email chỉ nằm trong body |
+| `PATCH /api/documents/:id/shares` | chia sẻ được | `{email, role}` đổi vai trò; email không có trong danh sách: 404 |
+| `DELETE /api/documents/:id/shares` | chia sẻ được | `{email}` gỡ quyền, xoá lần nữa vẫn 204 |
+| `PATCH /api/documents/:id/link` | chia sẻ được | `{role}` với `restricted`, `viewer`, `commenter`, `editor` |
+| `POST /api/documents/:id/versions` | editor | Upload version mới. `?base=<versionId>` khi lưu từ trình sửa: 409 nếu đã có version mới hơn |
+| `POST /api/documents/:id/preview` | editor | Tạo bản xem trước, `?mode=view` hoặc `edit` |
+| `GET /api/previews/:id/render` | editor đã tạo | HTML của bản xem trước cho iframe |
+| `POST /api/documents/:id/images` | editor | Upload **một** ảnh (field `file`) cho version mới nhất. Trả `{warnings}` còn lại. 415 nếu không phải PNG, JPEG, GIF, WebP (xét theo nội dung); 413 nếu quá 2 MB hoặc tổng ảnh đang dùng quá 7 MB; 400 nếu tài liệu không dùng ảnh tên này, tên trùng thư mục hoặc quá 50 ảnh |
+| `GET /api/documents/:id/warnings` | editor | Cảnh báo của version mới nhất, tính theo ảnh đã có |
+| `GET /api/versions/:id/render` | viewer (chỉ bản mới nhất), commenter, Khách+link | HTML cho iframe. Ảnh Markdown được nhúng có thêm `data-marko-img="<khoá ảnh>"` |
+| `GET /api/versions/:id/download` | như `/render` | File gốc, luôn là `attachment` |
+| `GET /api/documents/:id/threads` | commenter | Mọi thread và comment, hỗ trợ ETag cho polling |
+| `POST /api/documents/:id/threads` | commenter | Tạo thread và comment đầu, có thể kèm đề xuất sửa |
+| `PATCH /api/threads/:id` | commenter | `{ "resolved": true }` hoặc `false` |
+| `POST /api/threads/:id/accept` | editor | Chấp nhận đề xuất: lưu file đã sửa thành version mới |
+| `POST /api/threads/:id/reject` | editor | Từ chối đề xuất |
+| `POST /api/threads/:id/comments` | commenter | Trả lời |
+| `PATCH /api/comments/:id` | Tác giả (commenter) | Sửa |
+| `DELETE /api/comments/:id` | Tác giả hoặc owner | Xoá |
 
 **Lỗi** có dạng `{ "error": { "code": "LAST_ADMIN", "message": "..." } }`
 
 | HTTP | Khi nào |
 |---|---|
 | 400 | Dữ liệu sai |
-| 401 | Chưa đăng nhập |
-| 403 | Là thành viên nhưng thiếu quyền, hoặc email không khớp lời mời |
-| 404 | Không tồn tại hoặc không phải thành viên |
+| 401 | Chưa đăng nhập; với khách mở tài liệu thì là mọi lỗi (không tồn tại, bị hạn chế, thiếu quyền), cùng một body |
+| 403 | Có vai trò nhưng thiếu quyền, hoặc email không khớp lời mời |
+| 404 | Không tồn tại hoặc người đã đăng nhập không có vai trò nào |
 | 409 | `LAST_ADMIN`, `FORMAT_MISMATCH`, `VERSION_CONFLICT` |
 | 410 | Lời mời hết hạn, đã dùng hoặc bị thu hồi |
 | 413 | File quá lớn |
@@ -526,10 +577,12 @@ JSON, trừ upload dùng `multipart/form-data`. Mọi endpoint yêu cầu đăng
 - **XSS từ file upload:** các lớp bảo vệ ở mục 6.3. Đây là rủi ro lớn nhất của sản phẩm.
 - **Token lời mời:** ngẫu nhiên tối thiểu 256 bit, database chỉ lưu hash SHA-256. Không ghi token vào log. Trang lời mời dùng `Referrer-Policy: no-referrer`.
 - **Session:** cookie `HttpOnly`, `Secure`, `SameSite=Lax`. Request thay đổi dữ liệu phải kiểm tra header `Origin`.
-- **IDOR:** mọi truy vấn theo ID phải lần ngược về project và kiểm tra membership. `version_id` và người được mention phải thuộc đúng project.
+- **IDOR:** mọi truy vấn theo ID phải lần ngược về tài liệu và tính vai trò thực bằng một hàm duy nhất (`document_role`, gọi qua `Service.Access`). `version_id` phải thuộc đúng tài liệu; người được mention phải có vai trò từ commenter trên tài liệu.
+- **Đường liên kết:** ID tài liệu là UUIDv4. Khách chỉ có ba endpoint đọc; mọi endpoint ghi vẫn cần đăng nhập và `Origin`. Mọi response `/api/*` và `/p/*` có `X-Robots-Tag: noindex`. Không log email người được mời và không log IP khách.
 - **Comment:** hiển thị dạng văn bản, không render HTML. Link tự động chỉ nhận `http` và `https`.
 - **Giới hạn tần suất:** link đăng nhập 5 lần/giờ mỗi email; lời mời 100/ngày mỗi người; upload 60/giờ mỗi người; ảnh 200/giờ mỗi người; xem trước 120/giờ mỗi người; thời gian render 2 phút/giờ mỗi người; comment 30/phút mỗi người.
-- **Email:** escape mọi dữ liệu do người dùng nhập, gồm tên project và tên hiển thị.
+- **Khách mở tài liệu công khai:** mỗi lần mở là một tiến trình render con, nên khách chung hàng đợi riêng (một lượt, và chiếm một trong hai lượt đọc để người đăng nhập luôn còn chỗ), mỗi IP 2 phút/giờ và toàn bộ khách 20 phút/giờ; hết thì 429. IP chỉ nằm trong bộ nhớ (băm thành khoá bộ đếm) khoảng một giờ.
+- **Email:** escape mọi dữ liệu do người dùng nhập, gồm tên project, tên tài liệu và tên hiển thị. Email chia sẻ không nêu tên project.
 - **Rủi ro chấp nhận:** ảnh, font và CSS ngoài khiến máy chủ bên thứ ba thấy IP người đọc. Đặt `Referrer-Policy: no-referrer` trên iframe để không lộ URL tài liệu.
 
 ## 10. Yêu cầu phi chức năng
@@ -559,6 +612,11 @@ Các con số dưới đây là mục tiêu thiết kế, chưa được đo.
 | Bấm gửi hai lần hoặc mạng gửi lại | Cùng ID comment thì chỉ tạo một comment |
 | Tài liệu bị xoá khi đang đọc | Lần polling kế tiếp nhận `404` và hiện "Tài liệu không còn tồn tại" |
 | Người bị xoá khỏi project được mời lại | Tạo membership mới, comment cũ vẫn thuộc về họ |
+| Xoá ai khỏi project | Không gỡ quyền mời đích danh của họ ở từng tài liệu (giống Google); gỡ ở hộp "Chia sẻ" |
+| Gỡ quyền sửa trong lúc người đó đang sửa hoặc lưu | Lưu bị từ chối (404 hoặc 403), phần đã viết vẫn ở bản nháp trên trình duyệt. Lưu version đang render lâu thì quyền được kiểm tra lại sau khi khoá project |
+| Mở tài liệu bằng nhầm tài khoản (email khác email được mời) | 404 "không tìm thấy" kèm gợi ý đăng nhập bằng đúng email được mời |
+| Mời email chưa có tài khoản | Lưu lại; tạo tài khoản đúng email đó là vào được ngay. Người chia sẻ thấy tên và ảnh của email đã có tài khoản ngay sau khi mời (dò được email nào có tài khoản, tối đa 100 lần mời mỗi ngày) |
+| Khách sau cùng một IP chung (văn phòng, NAT) | Chung ngân sách render; tài liệu công khai rất đông người xem có thể gặp 429 |
 | Mention người vừa rời project | Bỏ mention, vẫn lưu comment |
 | Sửa comment để thêm mention | Chỉ báo người mới được mention (hộp thông báo và email); nếu người đó đã có thông báo cho comment này thì nó thành chưa đọc |
 | Rời project hoặc comment bị xoá | Thông báo tương ứng biến mất khỏi hộp thông báo, số chưa đọc và email. Được mời lại thì thông báo cũ hiện lại |
@@ -619,6 +677,7 @@ Bước 1 làm trước vì rủi ro kỹ thuật cao nhất nằm ở đó. N�
 | D1 | File HTML có được chạy JavaScript không? | Được, trong iframe cách ly (mục 6.3) | Sanitize HTML giống Markdown, mất biểu đồ và tab tương tác |
 | D2 | Admin upload version mới và giữ comment cũ? | Có | Nếu bỏ, phần anchor đơn giản hơn nhiều nhưng mỗi lần sửa là mất góp ý |
 | D3 | Có nhiều admin trong một project không? | Có, các admin ngang quyền, kể cả với người tạo | Thêm vai trò Owner không thể bị admin khác xoá |
-| D4 | Member có được upload không? | Không | Nới quyền ở DOC-1 và DOC-5 |
+| D4 | Member có được upload không? | Không ở mức project. Từng tài liệu thì ai được mời làm editor đều upload version mới được | Nới quyền ở DOC-1 và DOC-5 |
 | D5 | Ảnh đường dẫn tương đối có cần ngay không? | Có, lưu trong Postgres và nhúng `data:` (DOC-9), không thêm object storage | Chuyển sang object storage nếu database và file sao lưu phình nhanh |
 | D6 | Cập nhật comment sau khoảng 10 giây có đủ không? | Đủ | Dùng WebSocket hoặc SSE, thêm hạ tầng |
+| D7 | Chia sẻ theo tài liệu thay vì chỉ theo project? | Có: mời đích danh theo email và đường liên kết, bốn vai trò viewer < commenter < editor < owner, vai trò thực là lớn nhất của ba nguồn (mục 3). Không có "yêu cầu quyền truy cập", hạn của quyền, chặn editor chia sẻ tiếp, chặn viewer tải về, chế độ "Đề xuất" hay tự rời | Thêm từng thứ vào `document_shares` và `document_role` |

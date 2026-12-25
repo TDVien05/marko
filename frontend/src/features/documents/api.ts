@@ -41,6 +41,7 @@ export function useInvalidateDocs(pid: string) {
     qc.invalidateQueries({ queryKey: documentsKey(pid) })
     qc.invalidateQueries({ queryKey: projectKey(pid) })
     qc.invalidateQueries({ queryKey: projectsKey })
+    qc.invalidateQueries({ queryKey: ["document"] }) // vai trò và version của tài liệu đang mở
   }
 }
 

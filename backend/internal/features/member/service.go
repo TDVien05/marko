@@ -51,11 +51,6 @@ func (s *Service) IsMember(ctx context.Context, q db.DBTX, projectID, userID uui
 	return ok, err
 }
 
-// FilterMembers giữ lại những id còn là thành viên của project.
-func (s *Service) FilterMembers(ctx context.Context, q db.DBTX, projectID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
-	return s.repo.Filter(ctx, q, projectID, ids)
-}
-
 // Add thêm thành viên trong transaction của người gọi; đã là thành viên thì giữ vai trò cũ.
 func (s *Service) Add(ctx context.Context, q db.DBTX, projectID, userID uuid.UUID, role Role) error {
 	return s.repo.Add(ctx, q, projectID, userID, role)

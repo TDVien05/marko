@@ -39,9 +39,21 @@ async function frameHandle(page: Page): Promise<Frame> {
   if (!frame) throw new Error("Không lấy được iframe trình sửa")
   return frame
 }
+// Admin trên desktop mở thẳng ở Chỉnh sửa; trình sửa là một phần của trang đọc.
 async function openHtml(page: Page, id: string) {
-  await page.goto(`${readerUrl(id)}/edit`)
+  await page.goto(readerUrl(id))
   await expect(block(page, "Đoạn cuối.")).toHaveAttribute("contenteditable", "true")
+}
+async function openPreview(page: Page) {
+  await page.getByRole("button", { name: "Thêm tuỳ chọn" }).click()
+  await page.getByRole("menuitem", { name: "Xem trước bản chưa lưu" }).click()
+}
+/** Trang đọc báo không sửa trực tiếp được: tự về Xem kèm lý do, người dùng chọn Chỉnh sửa để xem mã nguồn. */
+async function openSourceFromReason(page: Page, id: string, reason: string) {
+  await page.goto(readerUrl(id))
+  await expect(page.getByText(reason).first()).toBeVisible()
+  await page.getByRole("button", { name: "Chế độ: Xem" }).click()
+  await page.getByRole("menuitemradio", { name: "Chỉnh sửa" }).click()
 }
 async function typeAtEnd(page: Page, text: string, insert: string) {
   await block(page, text).click()
@@ -98,9 +110,7 @@ test("sửa một đoạn: file tải về chỉ khác ở đoạn đó", async 
   page.on("pageerror", (e) => errors.push(String(e)))
   const id = await upload()
   expect((await latest(id)).text).toBe(SOURCE) // file gốc phải khớp file trên đĩa
-  await page.goto(readerUrl(id))
-  await waitReaderReady(page, "Đoạn cuối.")
-  await page.getByRole("link", { name: "Sửa tài liệu" }).click()
+  await openHtml(page, id)
   await typeAtEnd(page, "Đoạn cuối.", " Thêm.")
   await saveButton(page).click()
   await expect(page.getByText("Đã lưu version 2")).toBeVisible()
@@ -114,15 +124,15 @@ test("không sửa thì không tạo version, kể cả gõ rồi Ctrl+Z", async
   const id = await upload()
   await openHtml(page, id)
   const posts = versionPosts(page)
+  await expect(saveButton(page)).toBeDisabled()
   await block(page, "Đoạn cuối.").click()
-  await saveButton(page).click()
+  await page.keyboard.press("Control+s")
   await expect(page.getByText("Nội dung chưa đổi nên không tạo version mới.")).toBeVisible()
   await block(page, "Đoạn cuối.").click()
   await page.keyboard.type("x")
   await page.keyboard.press("Control+z")
   await expect(block(page, "Đoạn cuối.")).toHaveText("Đoạn cuối.")
-  await saveButton(page).click()
-  await page.waitForTimeout(500)
+  await expect(saveButton(page)).toBeDisabled()
   expect(posts).toEqual([])
   expect((await latest(id)).number).toBe(1)
 })
@@ -164,8 +174,7 @@ test("dán nhiều dòng vào đoạn thành <br>, Ctrl+Z hoàn tác", async ({ 
   await expect(block(page, "Dòng ba")).toBeVisible()
   await page.keyboard.press("Control+z")
   await expect(block(page, "Đoạn cuối.")).toHaveText("Đoạn cuối.")
-  await saveButton(page).click()
-  await page.waitForTimeout(500)
+  await expect(saveButton(page)).toBeDisabled()
   expect((await latest(id)).number).toBe(1)
 })
 
@@ -177,8 +186,7 @@ test("dán nhiều dòng vào pre thành \\n, Ctrl+Z hoàn tác", async ({ page 
   await pasteRich(page, "dòng hai", "\nDòng A\nDòng B")
   await expect(block(page, "Dòng B")).toBeVisible()
   await page.keyboard.press("Control+z")
-  await saveButton(page).click()
-  await page.waitForTimeout(500)
+  await expect(saveButton(page)).toBeDisabled()
   expect((await latest(id)).number).toBe(1)
   expect(await block(page, "dòng hai").evaluate((el) => (el as HTMLElement).innerText)).toBe("dòng một\ndòng hai")
 })
@@ -189,7 +197,7 @@ test("Ctrl+B, Ctrl+I, Ctrl+K đặt link; nút đậm tắt trong h1", async ({ 
   await block(page, "Báo cáo thử sửa").click()
   await expect(page.getByRole("button", { name: "Đậm" })).toBeDisabled()
   await page.keyboard.press("Control+b")
-  await saveButton(page).click()
+  await page.keyboard.press("Control+s")
   await expect(page.getByText("Nội dung chưa đổi nên không tạo version mới.")).toBeVisible()
 
   await block(page, "Đoạn cuối.").click()
@@ -243,7 +251,7 @@ test("xem trước giữ chữ đang sửa, quay lại sửa vẫn còn", async 
   const id = await upload()
   await openHtml(page, id)
   await typeAtEnd(page, "Đoạn cuối.", " xem thử")
-  await page.getByRole("button", { name: "Xem trước" }).click()
+  await openPreview(page)
   await expect(page.frameLocator('iframe[title="Bản xem trước"]').getByText("Đoạn cuối. xem thử")).toBeVisible()
   await expect(page.getByText("Đây là bản xem trước, chưa lưu.")).toBeVisible()
   await page.getByRole("button", { name: "Quay lại sửa" }).click()
@@ -305,7 +313,7 @@ test("file tấn công không chạy trong trình sửa HTML, không ghi gì", a
     if (u.origin !== ORIGIN) outside.push(r.url())
     if (r.method() !== "GET" && !u.pathname.endsWith("/preview")) writes.push(`${r.method()} ${u.pathname}`)
   })
-  await page.goto(`${readerUrl(id)}/edit`)
+  await page.goto(readerUrl(id))
   await expect(block(page, "Mỗi kiểm tra")).toHaveAttribute("contenteditable", "true")
   await page.waitForTimeout(3500) // attack.html tự chuyển trang sau 3 giây nếu chạy được
   await expect(frameOf(page).locator("body[data-done]")).toHaveCount(0)
@@ -344,16 +352,18 @@ test("không có chữ sửa được: mở mã nguồn kèm thông báo", async
   const res = await api.post(`/api/projects/${projectId}/documents`, { headers: { Origin: ORIGIN }, multipart: { file: { name: "khong-chu.html", mimeType: "text/html", buffer } } })
   expect(res.status(), await res.text()).toBe(201)
   const id = ((await res.json()) as { document: { id: string } }).document.id
-  await page.goto(`${readerUrl(id)}/edit`)
-  await expect(page.getByText("File này không có đoạn chữ nào sửa trực tiếp được.")).toBeVisible()
+  await openSourceFromReason(page, id, "File này không có đoạn chữ nào sửa trực tiếp được.")
   await expect(page.getByRole("textbox", { name: "Mã nguồn HTML" })).toHaveValue(buffer.toString())
 })
 
-test("bản sửa không mở được: mã nguồn mở kèm thông báo", async ({ page }) => {
+test("bản sửa không mở được: tự về Xem kèm lý do, mã nguồn mở bằng menu", async ({ page }) => {
   const id = await upload()
   await page.route((u) => u.pathname.endsWith("/preview") && u.search === "?mode=edit", (r) => r.abort())
-  await page.goto(`${readerUrl(id)}/edit`)
-  await expect(page.getByText("Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.")).toBeVisible()
+  await page.goto(readerUrl(id))
+  await expect(page.getByText("Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.").first()).toBeVisible()
+  await expect(page.getByText("Bạn vẫn sửa được bằng menu Chế độ.")).toBeVisible()
+  await page.getByRole("button", { name: "Chế độ: Xem" }).click()
+  await page.getByRole("menuitemradio", { name: "Chỉnh sửa" }).click()
   await expect(page.getByRole("textbox", { name: "Mã nguồn HTML" })).toHaveValue(SOURCE)
 })
 
@@ -363,9 +373,10 @@ test("member không có nút Sửa và không mở được trình sửa HTML", 
   const member = await ctx.newPage()
   await member.goto(readerUrl(id))
   await waitReaderReady(member, "Đoạn cuối.")
-  await expect(member.getByRole("link", { name: "Sửa tài liệu" })).toHaveCount(0)
+  await expect(member.getByRole("button", { name: /^Chế độ/ })).toHaveCount(0)
   await member.goto(`${readerUrl(id)}/edit`)
-  await expect(member.getByText("Bạn không sửa được tài liệu này")).toBeVisible()
+  await waitReaderReady(member, "Đoạn cuối.")
+  expect(new URL(member.url()).pathname).toBe(readerUrl(id))
   await expect(member.locator("#doc-editor")).toHaveCount(0)
   await ctx.close()
 })
@@ -385,18 +396,20 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 
     await page.goto(readerUrl(id))
     await waitReaderReady(page, QUOTE)
     await expectNoHorizontalScroll(page)
-    await page.getByRole("link", { name: "Sửa tài liệu" }).click()
+    // Desktop: waitReaderReady vừa chuyển sang Xem. Điện thoại: đã ở Xem từ đầu.
+    await page.getByRole("button", { name: "Chế độ: Xem" }).click()
+    await page.getByRole("menuitemradio", { name: "Chỉnh sửa" }).click()
     await expect(block(page, "Đoạn cuối.")).toHaveAttribute("contenteditable", "true")
     await typeAtEnd(page, "Đoạn cuối.", " bản nháp")
     await expect(page.getByText(/Đã lưu nháp lúc/)).toBeVisible()
     await expectNoHorizontalScroll(page)
     await shot("visual")
-    if (touch) await page.getByRole("button", { name: "Thread đang mở: 1" }).click()
+    if (touch) await page.getByRole("button", { name: "Thread (1)" }).click()
     await page.getByText("Ghi rõ điều kiện đo").click()
     // Viewer không đặt selection, chỉ vẽ highlight (CSS Highlight API) và cuộn tới đoạn.
     await expect.poll(async () => readHighlightTexts(await frameHandle(page))).toContain(QUOTE)
     await shot("thread")
-    await page.getByRole("button", { name: "Xem trước" }).click()
+    await openPreview(page)
     await expect(page.frameLocator('iframe[title="Bản xem trước"]').getByText("bản nháp")).toBeVisible()
     await shot("preview")
     await expectNoHorizontalScroll(page)

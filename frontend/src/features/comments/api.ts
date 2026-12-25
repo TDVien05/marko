@@ -4,8 +4,9 @@ import type { Anchor, Comment, Thread, ThreadsResponse } from "@/lib/types"
 
 export const threadsKey = (docId: string) => ["threads", docId] as const
 
-export function useThreads(docId: string) {
+export function useThreads(docId: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: threadsKey(docId),
     queryFn: () => get<ThreadsResponse>(`/api/documents/${docId}/threads`),
     // Poll 10 giây, chỉ khi tab đang hiển thị. Thêm refetch khi tab lấy lại focus.

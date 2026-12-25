@@ -75,17 +75,17 @@ func (m *images) resolve(embed Embed) (uris map[string]string, missing, dup []st
 	return
 }
 
-// embedAttrs đổi src sang URI nhúng và bỏ srcset, sizes (nếu không trình duyệt ưu tiên srcset). ok=false: giữ nguyên.
-func embedAttrs(attrs []html.Attribute, uris map[string]string, left *int) (out []html.Attribute, ok bool) {
+// embedAttrs đổi src sang URI nhúng và bỏ srcset, sizes (nếu không trình duyệt ưu tiên srcset). key là khoá ảnh. ok=false: giữ nguyên.
+func embedAttrs(attrs []html.Attribute, uris map[string]string, left *int) (out []html.Attribute, key string, ok bool) {
 	uri := ""
 	for _, a := range attrs {
 		if a.Key == "src" && isRelative(a.Val) {
-			_, key, _ := imageKey(a.Val)
+			_, key, _ = imageKey(a.Val)
 			uri = uris[key]
 		}
 	}
 	if uri == "" || len(uri) > *left {
-		return nil, false
+		return nil, "", false
 	}
 	*left -= len(uri)
 	for _, a := range attrs {
@@ -97,7 +97,7 @@ func embedAttrs(attrs []html.Attribute, uris map[string]string, left *int) (out 
 		}
 		out = append(out, a)
 	}
-	return out, true
+	return out, key, true
 }
 
 // embedMarkdown viết lại các thẻ <img> của HTML đã sanitize; mọi token khác giữ nguyên từng byte.
@@ -116,7 +116,7 @@ func embedMarkdown(clean string, uris map[string]string) string {
 		raw := string(z.Raw()) // sao chép trước khi gọi Token
 		if tt == html.StartTagToken || tt == html.SelfClosingTagToken {
 			if t := z.Token(); t.Data == "img" {
-				if attrs, ok := embedAttrs(t.Attr, uris, &left); ok {
+				if attrs, key, ok := embedAttrs(t.Attr, uris, &left); ok {
 					b.WriteString("<img")
 					for _, a := range attrs {
 						v := a.Val
@@ -125,6 +125,8 @@ func embedMarkdown(clean string, uris map[string]string) string {
 						}
 						b.WriteString(" " + a.Key + `="` + v + `"`)
 					}
+					// Khoá cho trình sửa; sanitizer không cho data-* nên file không giả được.
+					b.WriteString(` data-marko-img="` + html.EscapeString(key) + `"`)
 					if tt == html.SelfClosingTagToken {
 						b.WriteString("/")
 					}

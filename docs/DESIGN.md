@@ -60,5 +60,8 @@ Vàng `marker` chỉ dùng cho: đoạn đang đọc hoặc được trích, tab
 
 - Iframe tài liệu giữ nguyên sandbox, không thêm quyền.
 - Thanh trên (từ `lg`): một hàng, link về project rồi tới tên tài liệu là chữ đậm nhất. Các nút không viền; vạch dọc tách nút của tài liệu với thông báo và tài khoản. Tài khoản chỉ hiện avatar.
+- Thanh trên có: link về project (hoặc logo khi người xem ngoài project), tên tài liệu, version, Tải về, menu **Chế độ** (chỉ editor, `aria-label` "Chế độ: Chỉnh sửa" hoặc "Chế độ: Xem"), nút Lưu và "Thêm tuỳ chọn" khi đang sửa, **Chia sẻ**, chuông và avatar. Khách thấy nút đăng nhập ("Đăng nhập", "Đăng nhập để bình luận" hoặc "Đăng nhập để sửa" tuỳ quyền của link) thay cho chuông và avatar.
+- Hộp **Chia sẻ**: ô email và chọn vai trò, danh sách người có quyền (thành viên project là chữ tĩnh, người được mời có ô chọn vai trò kèm "Xoá quyền"), quyền truy cập chung "Hạn chế" hoặc "Bất kỳ ai có đường liên kết", chân hộp có "Sao chép đường liên kết" và "Xong". Không cập nhật lạc quan: dòng đang lưu bị khoá.
+- Dưới `lg` (kể cả 375px) mọi nút của thanh trên cao 44px. "Chia sẻ" và đăng nhập ở hàng một, chỉ hiện biểu tượng kèm `aria-label`. Hàng hai có Mục lục, version, Tải về, Chế độ, Thread.
 - Cột mục lục rộng 256, cột thread rộng 352.
 - Không đổi id panel, kích thước và nhãn thanh kéo khi chỉnh giao diện.

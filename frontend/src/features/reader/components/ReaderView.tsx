@@ -1,56 +1,77 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Link } from "react-router-dom"
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Link, useLocation } from "react-router-dom"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { ArrowLeft, Download, List, MessageSquarePlus, Pencil, RefreshCw, X } from "lucide-react"
+import { ArrowLeft, ChevronDown, Download, Eye, List, LogIn, MessageSquarePlus, Pencil, RefreshCw, X } from "lucide-react"
 import { toast } from "sonner"
+import { Logo } from "@/app/AppShell"
+import { LoadingState } from "@/components/states"
+import { SkipLink } from "@/components/SkipLink"
+import { UserMenu } from "@/components/UserMenu"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
-import { Skeleton } from "@/components/ui/skeleton"
-import { SkipLink } from "@/components/SkipLink"
-import { UserMenu } from "@/components/UserMenu"
-import { useMarkRead, useNotifications } from "@/features/notifications/api"
-import { NotificationBell } from "@/features/notifications/components/NotificationBell"
 import { useCreateThread } from "@/features/comments/api"
 import { activeMentionIds, clearDraft, NEW_SLOT, newDraft } from "@/features/comments/lib/drafts"
 import { useDraft } from "@/features/comments/useDraft"
+import { DocRowActions } from "@/features/documents/components/DocRowActions"
+import { hasEditDraft } from "@/features/editor/lib/draft"
+import { useMarkRead, useNotifications } from "@/features/notifications/api"
+import { NotificationBell } from "@/features/notifications/components/NotificationBell"
+import { ShareButton } from "@/features/sharing/components/ShareButton"
 import { useMediaQuery } from "@/hooks/use-media-query"
-import { ApiError, errorMessage, get } from "@/lib/api"
+import { errorMessage } from "@/lib/api"
 import { randomId } from "@/lib/format"
+import { loginUrl } from "@/lib/next"
 import { idsToRead } from "@/lib/notifications"
+import { atLeast } from "@/lib/roles"
 import { cn } from "@/lib/utils"
-import type { Anchor, DocDetail, Member, Project, ThreadsResponse, User } from "@/lib/types"
+import type { Anchor, DocDetail, Person, ThreadsResponse, User, Version } from "@/lib/types"
 import { DRAFT_ID } from "@/viewer/protocol"
-import { useViewerBridge, type AnchorItem } from "../useViewerBridge"
+import { type AnchorItem } from "../useViewerBridge"
+import type { DocSurface } from "../surface"
 import { ThreadPanel, type PanelTab } from "./ThreadPanel"
 import { Toc } from "./Toc"
+import { ViewFrame } from "./ViewFrame"
+
+// Trình sửa nặng (Tiptap) nên chỉ tải khi có người được sửa.
+const EditSurface = lazy(() => import("@/features/editor/components/EditSurface").then((m) => ({ default: m.EditSurface })))
 
 export type Pin = { versionId: string; number: number; readOnly: boolean }
+type Mode = "edit" | "view"
 
 type Props = {
-  project: Project
   doc: DocDetail
   pin: Pin
-  me: User
-  members: Member[]
+  me: User | null
+  people: Person[]
   threadsQ: UseQueryResult<ThreadsResponse>
   threadParam: string | null
   threadNonce: string
   onThreadParam: (id: string) => void
   onVersionChange: (n: number | null) => void
+  /** Tải lại tài liệu và dựng lại trang đọc từ version mới nhất. */
   onReload: () => Promise<void>
+  onRefetch: () => Promise<DocDetail>
+  onSaved: (v: Version) => Promise<void>
+  onDirty: (dirty: boolean) => void
 }
 
-export function ReaderView({ project, doc, pin, me, members, threadsQ, threadParam, threadNonce, onThreadParam, onVersionChange, onReload }: Props) {
+export function ReaderView({ doc, pin, me, people, threadsQ, threadParam, threadNonce, onThreadParam, onVersionChange, onReload, onRefetch, onSaved, onDirty }: Props) {
   const isDesktop = useMediaQuery("(min-width: 1024px)")
-  const isAdmin = project.role === "admin"
+  const loc = useLocation()
+  const role = doc.role
+  const canEdit = atLeast(role, "editor") && !pin.readOnly
+  const canThread = !!me && atLeast(role, "commenter")
+  const canComment = canThread && !pin.readOnly
+  const isOwner = role === "owner"
+
   const [tab, setTab] = useState<PanelTab>("open")
   const [activeId, setActiveId] = useState<string | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -58,17 +79,45 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
   const [pendingFocus, setPendingFocus] = useState<{ id: string; n: number } | null>(null)
   const [missing, setMissing] = useState<{ reason: "gone" | "version"; versionNumber?: number } | null>(null)
   const [newNotice, setNewNotice] = useState<string | null>(null)
-  const [frameError, setFrameError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
-  const [frameKey, setFrameKey] = useState(0)
   const [readId, setReadId] = useState<string | null>(null)
   const handledThread = useRef<string | null>(null)
-  const notiQ = useNotifications()
+  const notiQ = useNotifications(!!me)
   const { mutate: markRead } = useMarkRead()
   const sentRead = useRef(new Set<string>())
 
-  const newApi = useDraft(me.id, doc.id, NEW_SLOT)
-  const draft = pin.readOnly ? null : newApi.draft
+  // Chế độ: sửa thẳng khi mở nếu được và đủ rộng (hoặc có nháp dở); không nhớ qua lần mở sau.
+  const [draftAtOpen] = useState(() => !!me && canEdit && hasEditDraft(me.id, doc))
+  const [mode, setMode] = useState<Mode>(() => (canEdit && (isDesktop || draftAtOpen) ? "edit" : "view"))
+  const [auto, setAuto] = useState(() => canEdit && isDesktop && !draftAtOpen)
+  const [visited, setVisited] = useState(mode === "edit")
+  const [dirty, setDirty] = useState(false)
+  const [unavailable, setUnavailable] = useState<string | null>(null)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const flushRef = useRef<(() => boolean) | null>(null)
+  const [viewS, setViewS] = useState<DocSurface | null>(null)
+  const [editS, setEditS] = useState<DocSurface | null>(null)
+  // Mất quyền sửa khi còn chữ chưa lưu thì giữ trình sửa (khoá Lưu), chữ vẫn ở bản nháp.
+  const editMounted = visited && (canEdit || dirty)
+  const lostRole = visited && !canEdit && dirty
+  const editing = mode === "edit" && editMounted
+  const surface = editing ? editS : viewS
+
+  const handleDirty = useCallback((d: boolean) => { setDirty(d); onDirty(d) }, [onDirty])
+  const pick = (m: Mode) => {
+    setMode(m)
+    setAuto(false)
+    if (m === "edit") { setVisited(true); setUnavailable(null) }
+    else setViewS(null) // khung Xem được dựng lại: chờ nó sẵn sàng rồi mới cuộn
+    if (activeForFrame) setPendingFocus({ id: activeForFrame, n: Date.now() })
+  }
+  const onUnavailable = useCallback((reason: string) => { setMode("view"); setUnavailable(reason) }, [])
+  const flush = () => { flushRef.current?.() }
+  const reload = async () => { flush(); await onReload() }
+  const changeVersion = (n: number | null) => { flush(); onVersionChange(n) }
+
+  const newApi = useDraft(me?.id ?? "", doc.id, NEW_SLOT)
+  const draft = canComment ? newApi.draft : null
   const createThread = useCreateThread(doc.id)
 
   const allThreads = threadsQ.data?.threads ?? null
@@ -83,15 +132,11 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
   }, [threads, activeId, draft?.anchor])
   const activeForFrame = activeId && anchors.some((a) => a.id === activeId) ? activeId : null
 
-  // Gom các hàm cần giá trị mới nhất để bridge không phải đổi handler.
+  // Gom các hàm cần giá trị mới nhất để bề mặt không phải đổi handler.
   const actions = useRef<{ click: (id: string) => void; hidden: (id: string) => void; shortcut: () => void }>({ click: () => {}, hidden: () => {}, shortcut: () => {} })
-  const bridge = useViewerBridge({
-    anchors, activeId: activeForFrame,
-    onThreadClick: (id) => actions.current.click(id),
-    onThreadHidden: (id) => actions.current.hidden(id),
-    onShortcut: () => actions.current.shortcut(),
-  })
-  const { selection, setSelection } = bridge
+  const onThreadClick = useCallback((id: string) => actions.current.click(id), [])
+  const onThreadHidden = useCallback((id: string) => actions.current.hidden(id), [])
+  const onShortcut = useCallback(() => actions.current.shortcut(), [])
 
   const selectThread = useCallback((id: string, focusDoc: boolean) => {
     const t = allThreads?.find((x) => x.id === id)
@@ -106,28 +151,37 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     } else if (!isDesktop) setSheetOpen(true)
   }, [allThreads, isDesktop, onThreadParam])
 
-  const startComment = useCallback((anchor: Anchor | null) => {
-    if (pin.readOnly) return
+  const startComment = useCallback((anchor: Anchor | null, versionId: string) => {
+    if (!canComment) return
     // Đang gửi thì không đụng bản nháp: clear() khi gửi xong sẽ xoá luôn nội dung vừa chuyển sang.
     if (createThread.isPending) { toast.info("Đang gửi comment, vui lòng chờ một chút."); return }
     const cur = newApi.draft
     if (cur && cur.text.trim() && (cur.anchor?.exact ?? null) !== (anchor?.exact ?? null)) {
       setNewNotice("Đã giữ nội dung bạn đang viết và chuyển sang đoạn vừa chọn.")
     } else setNewNotice(null)
-    newApi.setDraft(cur ? { ...cur, anchor, versionId: pin.versionId } : newDraft({ anchor, versionId: pin.versionId }))
+    newApi.setDraft(cur ? { ...cur, anchor, versionId } : newDraft({ anchor, versionId }))
     setTab("open")
-    setSelection(null)
+    surface?.clearSelection()
     if (!isDesktop) setSheetOpen(true)
-  }, [pin, newApi, isDesktop, setSelection, createThread.isPending])
+  }, [canComment, newApi, isDesktop, surface, createThread.isPending])
+
+  // Anchor của vùng đang chọn: ở trình sửa đã được đưa về chữ của version đã lưu, hoặc báo lỗi để người dùng biết vì sao.
+  const commentOnSelection = useCallback(() => {
+    const r = surface?.getAnchor()
+    if (!r) toast.info("Hãy bôi đen một đoạn văn trước khi comment.")
+    else if ("error" in r) toast.info(r.error)
+    else startComment(r.anchor, r.versionId)
+  }, [surface, startComment])
 
   useEffect(() => {
     actions.current = {
       click: (id) => selectThread(id, false),
       hidden: () => toast.info("Đoạn này đang bị ẩn trong tài liệu, ví dụ nằm trong tab chưa mở."),
       shortcut: () => {
-        if (pin.readOnly) toast.info("Version cũ chỉ đọc, không thêm comment được.")
-        else if (selection) startComment(selection.anchor)
-        else toast.info("Hãy bôi đen một đoạn văn trước khi comment.")
+        if (!me) toast.info("Hãy đăng nhập để bình luận.")
+        else if (!canThread) toast.info("Bạn chỉ có quyền xem tài liệu này.")
+        else if (pin.readOnly) toast.info("Version cũ chỉ đọc, không thêm comment được.")
+        else commentOnSelection()
       },
     }
   })
@@ -178,13 +232,13 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
   }, [toRead, markRead])
 
   useEffect(() => {
-    if (!pendingFocus || !bridge.ready) return
-    const pos = bridge.positions[pendingFocus.id]
+    if (!pendingFocus || !surface?.ready) return
+    const pos = surface.positions[pendingFocus.id]
     if (pos === undefined) return
     setPendingFocus(null)
-    if (typeof pos === "number") bridge.focusThread(pendingFocus.id)
+    if (typeof pos === "number") surface.focusThread(pendingFocus.id)
     else toast.info("Đoạn gốc đã thay đổi nên không tìm thấy trong tài liệu này.")
-  }, [pendingFocus, bridge])
+  }, [pendingFocus, surface])
 
   useEffect(() => {
     if (!activeId) return
@@ -192,26 +246,8 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     el?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
   }, [activeId, tab, sheetOpen, threads])
 
-  const readyRef = useRef(bridge.ready)
-  readyRef.current = bridge.ready
-  useEffect(() => {
-    if (bridge.ready) { setFrameError(null); return }
-    const t = window.setTimeout(() => setFrameError((e) => e ?? "Tài liệu tải lâu hơn dự kiến hoặc không hiển thị được."), 12_000)
-    return () => window.clearTimeout(t)
-  }, [bridge.ready, frameKey])
-
-  // Iframe không đọc được body lỗi, nên hỏi lại URL để lấy message của server.
-  const checkFrame = () => {
-    window.setTimeout(() => {
-      if (readyRef.current) return
-      get(`/api/versions/${pin.versionId}/render`).catch((e) => {
-        if (e instanceof ApiError && !readyRef.current) setFrameError(errorMessage(e)) // body là HTML thì cứ chờ tiếp
-      })
-    }, 1000)
-  }
-
   const submitNew = () => {
-    if (!draft) return
+    if (!draft || !me) return
     const body = draft.text.trim()
     const mentionIds = activeMentionIds(draft.text, draft.mentions)
     const anchor = draft.anchor ?? null
@@ -232,11 +268,11 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     }).catch(() => { /* lỗi hiện ở composer */ })
   }
 
-  const panel = (
-    <ThreadPanel threads={threads} positions={bridge.positions} tab={tab} onTab={setTab} activeId={activeId}
-      onSelect={(id) => { selectThread(id, true); setReadId(id) }} projectId={project.id} docId={doc.id} meId={me.id} isAdmin={isAdmin}
-      readOnly={pin.readOnly} members={members.filter((m) => m.id !== me.id)} viewedVersion={pin.number}
-      newDraft={draft} onStartWholeDoc={() => startComment(null)}
+  const panel = me && canThread && (
+    <ThreadPanel threads={threads} positions={surface?.positions ?? {}} tab={tab} onTab={setTab} activeId={activeId}
+      onSelect={(id) => { selectThread(id, true); setReadId(id) }} projectId={doc.projectId} docId={doc.id} meId={me.id} isAdmin={isOwner}
+      readOnly={pin.readOnly} people={people.filter((m) => m.id !== me.id)} viewedVersion={pin.number}
+      newDraft={draft} onStartWholeDoc={() => startComment(null, pin.versionId)}
       onNewChange={(text, mentions) => newApi.setDraft(draft ? { ...draft, text, mentions } : null)}
       onNewSubmit={submitNew} newSubmitting={createThread.isPending} newNotice={newNotice}
       onNewCancel={() => { newApi.clear(); createThread.reset(); setNewNotice(null) }}
@@ -251,13 +287,15 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
 
   const latestNumber = threadsQ.data ? Math.max(threadsQ.data.latestVersion, doc.latestVersion) : doc.latestVersion
   const hasNewVersion = !pin.readOnly && latestNumber > pin.number
-  const showToc = bridge.headings.length >= 2
-  const frame = bridge.iframeRef.current?.getBoundingClientRect()
+  const headings = surface?.headings ?? []
+  const showToc = headings.length >= 2
+  const frame = surface?.bounds()
+  const selection = surface?.selection ?? null
   void tick
 
   const versionSelect = (
-    <Select value={String(pin.number)} onValueChange={(v) => onVersionChange(Number(v) === doc.latestVersion ? null : Number(v))}>
-      <SelectTrigger className="w-auto min-w-0 gap-2 border-border bg-card font-medium data-[size=default]:h-10 lg:border-transparent lg:bg-transparent lg:hover:bg-accent lg:data-[size=default]:h-9" aria-label="Chọn version">
+    <Select value={String(pin.number)} onValueChange={(v) => changeVersion(Number(v) === doc.latestVersion ? null : Number(v))}>
+      <SelectTrigger className="w-auto min-w-0 gap-2 border-border bg-card font-medium data-[size=default]:h-11 lg:border-transparent lg:bg-transparent lg:hover:bg-accent lg:data-[size=default]:h-9" aria-label="Chọn version">
         <SelectValue>Version {pin.number}{isDesktop && !hasNewVersion && <span className="font-normal text-muted-foreground">{pin.readOnly ? "bản cũ" : "mới nhất"}</span>}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -268,75 +306,109 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
     </Select>
   )
   const download = (
-    <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-10 lg:h-9">
+    <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-11 lg:h-9">
       <a href={`/api/versions/${pin.versionId}/download`} download aria-label="Tải về file gốc"><Download aria-hidden /> <span className="hidden xl:inline">Tải về</span></a>
     </Button>
   )
+  const modeLabel = mode === "edit" && editMounted ? "Chỉnh sửa" : "Xem"
+  const modeMenu = canEdit && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant={isDesktop ? "ghost" : "outline"} className="h-11 lg:h-9" aria-label={`Chế độ: ${modeLabel}`}>
+          {modeLabel === "Xem" ? <Eye aria-hidden /> : <Pencil aria-hidden />} <span className="hidden sm:inline">{modeLabel}</span> <ChevronDown aria-hidden className="size-3.5 opacity-60" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup value={modeLabel === "Xem" ? "view" : "edit"} onValueChange={(v) => pick(v as Mode)}>
+          <DropdownMenuRadioItem value="edit">Chỉnh sửa</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="view">Xem</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 
-  const edit = isAdmin && !pin.readOnly && !hasNewVersion && (
-    <Button asChild variant={isDesktop ? "ghost" : "outline"} className="h-10 lg:h-9">
-      <Link to={`/p/${project.id}/d/${doc.id}/edit`} aria-label="Sửa tài liệu"><Pencil aria-hidden /> <span className="hidden sm:inline">Sửa</span></Link>
+  const login = !me && (
+    <Button asChild variant="outline" className="h-11 shrink-0 max-sm:min-w-11 max-sm:px-0 sm:h-9">
+      <Link to={loginUrl(loc.pathname + loc.search)}>
+        <LogIn aria-hidden />
+        <span className="max-sm:sr-only">{doc.linkRole === "editor" ? "Đăng nhập để sửa" : doc.linkRole === "commenter" ? "Đăng nhập để bình luận" : "Đăng nhập"}</span>
+      </Link>
     </Button>
   )
+  const share = doc.canShare && <ShareButton doc={doc} />
+  const rowActions = atLeast(role, "editor") && <DocRowActions doc={doc} canDelete={false} onImagesChanged={() => void reload()} />
 
   // Nút Comment nổi cạnh vùng chọn, giới hạn trong viewport.
   let floating: { top: number; left: number } | null = null
-  if (isDesktop && selection && !pin.readOnly) {
-    if (frame) {
-      const r = selection.rect
-      if (r.top + r.height > 0 && r.top < frame.height) {
-        const w = 120
-        const left = Math.min(Math.max(frame.left + r.left + r.width - w / 2, 8), window.innerWidth - w - 8)
-        let top = frame.top + r.top + r.height + 8
-        if (top + 44 > window.innerHeight - 8) top = frame.top + r.top - 48
-        floating = { top: Math.max(8, top), left }
-      }
+  if (isDesktop && selection && canComment && frame) {
+    if (selection.top + selection.height > 0 && selection.top < frame.height) {
+      const w = 120
+      const left = Math.min(Math.max(frame.left + selection.left + selection.width - w / 2, 8), window.innerWidth - w - 8)
+      let top = frame.top + selection.top + selection.height + 8
+      if (top + 44 > window.innerHeight - 8) top = frame.top + selection.top - 48
+      floating = { top: Math.max(8, top), left }
     }
   }
 
+  const reloadButton = <Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => void reload()}>Tải lại</Button>
   return (
     <div className="flex h-dvh flex-col">
       <title>{`${doc.title} | Marko`}</title>
-      <SkipLink><a href="#doc-frame">Tới nội dung tài liệu</a></SkipLink>
+      <SkipLink><a href={editing ? "#doc-editor" : "#doc-frame"}>{editing ? "Tới nội dung đang sửa" : "Tới nội dung tài liệu"}</a></SkipLink>
       <header className="shrink-0 bg-background">
         <div className="flex min-h-14 items-center gap-2 px-2 sm:px-4">
-          <Button asChild variant="ghost" className="size-11 shrink-0 p-0 font-normal text-muted-foreground sm:size-9 lg:w-auto lg:max-w-44 lg:shrink lg:px-2 xl:max-w-64">
-            <Link to={`/p/${project.id}`} aria-label={`Về project ${project.name}`}><ArrowLeft aria-hidden /><span className="hidden truncate lg:inline">{project.name}</span></Link>
-          </Button>
+          {doc.project ? (
+            <Button asChild variant="ghost" className="size-11 shrink-0 p-0 font-normal text-muted-foreground sm:size-9 lg:w-auto lg:max-w-44 lg:shrink lg:px-2 xl:max-w-64">
+              <Link to={`/p/${doc.project.id}`} aria-label={`Về project ${doc.project.name}`}><ArrowLeft aria-hidden /><span className="hidden truncate lg:inline">{doc.project.name}</span></Link>
+            </Button>
+          ) : <Logo />}
           <span aria-hidden className="hidden text-muted-foreground/50 lg:inline">/</span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs text-muted-foreground lg:hidden">{project.name}</p>
+            {doc.project && <p className="truncate text-xs text-muted-foreground lg:hidden">{doc.project.name}</p>}
             <h1 className="truncate text-sm font-semibold sm:text-base">{doc.title}</h1>
           </div>
           <div className="hidden shrink-0 items-center gap-1 lg:flex">
-            {versionSelect}{download}{edit}
-            <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-5" />
+            {atLeast(role, "commenter") && versionSelect}{download}{modeMenu}
           </div>
-          <NotificationBell />
-          <UserMenu compact />
+          {/* EditSurface vẽ trạng thái nháp và nút Lưu vào đây. */}
+          <div ref={setSlot} className="flex min-w-0 shrink-0 items-center gap-2 empty:hidden" />
+          {share}
+          <div className="hidden sm:block">{rowActions}</div>
+          <Separator orientation="vertical" className="mx-1 hidden data-[orientation=vertical]:h-5 lg:block" />
+          {me ? <><NotificationBell /><UserMenu compact /></> : login}
         </div>
         <Separator />
         {!isDesktop && (
-          <div className="flex items-center gap-2 px-2 py-1.5">
+          <div className="flex items-center gap-2 px-2 py-1.5 max-sm:flex-wrap">
+            <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:basis-full">
             {showToc && (
               <Popover open={tocOpen} onOpenChange={setTocOpen}>
-                <PopoverTrigger asChild><Button variant="outline" className="h-10 max-sm:px-3"><List aria-hidden /><span className="max-sm:sr-only">Mục lục</span></Button></PopoverTrigger>
+                <PopoverTrigger asChild><Button variant="outline" className="h-11 max-sm:px-3"><List aria-hidden /><span className="max-sm:sr-only">Mục lục</span></Button></PopoverTrigger>
                 <PopoverContent align="start" className="w-[min(92vw,22rem)] p-0">
                   <ScrollArea className="[&_[data-slot=scroll-area-viewport]]:max-h-[70dvh] [&_[data-slot=scroll-area-viewport]>div]:block!">
-                    <Toc className="p-2" headings={bridge.headings} activeId={bridge.activeHeading} onJump={(id) => { bridge.scrollToHeading(id); setTocOpen(false) }} />
+                    <Toc className="p-2" headings={headings} activeId={surface?.activeHeading ?? null} onJump={(id) => { surface?.scrollToHeading(id); setTocOpen(false) }} />
                   </ScrollArea>
                 </PopoverContent>
               </Popover>
             )}
-            <ButtonGroup className="min-w-0">{versionSelect}{download}{edit}</ButtonGroup>
-            <Button variant="outline" className="ml-auto h-10 shrink-0 max-sm:px-3" onClick={() => setSheetOpen(true)}>
-              Thread ({openCount})
-            </Button>
+            <ButtonGroup className="min-w-0">{atLeast(role, "commenter") && versionSelect}{download}</ButtonGroup>
+            {canThread && (
+              <Button variant="outline" className="ml-auto h-11 shrink-0 max-sm:px-3" onClick={() => setSheetOpen(true)}>
+                Thread ({openCount})
+              </Button>
+            )}
+            </div>
+            {/* Đứng sau Thread: màn hình hẹp thì các nút của người sửa xuống hàng, hàng chính giữ nguyên. */}
+            {modeMenu}
+            <div className="empty:hidden sm:hidden">{rowActions}</div>
+            {editing && canComment && (
+              <Button variant="outline" className="h-11 shrink-0" disabled={!selection} onClick={commentOnSelection}><MessageSquarePlus aria-hidden /> Comment</Button>
+            )}
           </div>
         )}
       </header>
 
-      {/* Đổi cỡ cột làm iframe dịch chỗ: vẽ lại để nút Comment nổi bám đúng vùng chọn. */}
+      {/* Đổi cỡ cột làm khung tài liệu dịch chỗ: vẽ lại để nút Comment nổi bám đúng vùng chọn. */}
       <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1" onLayoutChange={() => setTick((t) => t + 1)}>
         {isDesktop && showToc && (
           <ResizablePanel id="toc" defaultSize={256} minSize={180} maxSize={400} groupResizeBehavior="preserve-pixel-size">
@@ -344,7 +416,7 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
               <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
                 <div className="p-3">
                   <h2 className="mb-2 px-2 text-sm font-medium text-muted-foreground">Mục lục</h2>
-                  <Toc headings={bridge.headings} activeId={bridge.activeHeading} onJump={bridge.scrollToHeading} />
+                  <Toc headings={headings} activeId={surface?.activeHeading ?? null} onJump={(id) => surface?.scrollToHeading(id)} />
                 </div>
               </ScrollArea>
             </aside>
@@ -357,75 +429,77 @@ export function ReaderView({ project, doc, pin, me, members, threadsQ, threadPar
             <div className="empty:hidden" aria-live="polite">
               {pin.readOnly && (
                 <Notice title={`Bạn đang xem version ${pin.number}, không phải bản mới nhất.`}
-                  action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => onVersionChange(null)}>Xem version mới nhất</Button>}>
+                  action={<Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => changeVersion(null)}>Xem version mới nhất</Button>}>
                   Chỉ đọc, không thêm comment được.
                 </Notice>
               )}
-              {hasNewVersion && (
-                <Notice icon={<RefreshCw aria-hidden />} title="Có version mới"
-                  action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => void onReload()}>Tải lại</Button>}>
+              {hasNewVersion && !dirty && (
+                <Notice icon={<RefreshCw aria-hidden />} title="Có version mới" action={reloadButton}>
                   Version {latestNumber}. Bạn vẫn đang xem version {pin.number}.
                 </Notice>
+              )}
+              {lostRole && (
+                <Notice variant="destructive" role="alert" title="Bạn không còn quyền sửa tài liệu này.">Phần bạn viết vẫn ở bản nháp trên trình duyệt này.</Notice>
+              )}
+              {unavailable && !editing && (
+                <Notice title={unavailable} action={<Button size="icon-sm" variant="ghost" aria-label="Đóng thông báo" onClick={() => setUnavailable(null)}><X aria-hidden /></Button>}>
+                  Bạn vẫn sửa được bằng menu Chế độ.
+                </Notice>
+              )}
+              {dirty && editMounted && !editing && (
+                <Notice title="Bạn có thay đổi chưa lưu. Đây là bản đã lưu." action={<Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => pick("edit")}>Tiếp tục sửa</Button>} />
               )}
               {missing && (missing.reason === "gone"
                 ? <Notice variant="destructive" role="alert" title="Không tìm thấy thread này.">Có thể thread đã bị xoá hoặc link bị sai.</Notice>
                 : <Notice variant="destructive" role="alert" title={`Thread này thuộc version ${missing.versionNumber}, không hiện ở version ${pin.number}.`}
-                    action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => onVersionChange(missing.versionNumber ?? null)}>Mở version {missing.versionNumber}</Button>} />)}
+                    action={<Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => changeVersion(missing.versionNumber ?? null)}>Mở version {missing.versionNumber}</Button>} />)}
               {threadsQ.isError && threadsQ.data && (
                 <Notice role="status" title="Chưa cập nhật được thread mới."
-                  action={<Button size="sm" variant="outline" className="h-10 lg:h-8" onClick={() => threadsQ.refetch()}>Thử lại</Button>}>
+                  action={<Button size="sm" variant="outline" className="h-11 lg:h-8" onClick={() => threadsQ.refetch()}>Thử lại</Button>}>
                   Marko sẽ thử lại.
                 </Notice>
               )}
             </div>
-            <div className="relative min-h-0 flex-1">
-              <iframe
-                id="doc-frame"
-                key={frameKey}
-                onLoad={checkFrame}
-                ref={bridge.iframeRef}
-                title={`Nội dung tài liệu: ${doc.title}`}
-                src={`/api/versions/${pin.versionId}/render`}
-                sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-                className="absolute inset-0 size-full border-0 bg-white"
-              />
-              {!bridge.ready && (
-                <div className="absolute inset-0 bg-background p-6" role={frameError ? "alert" : "status"}>
-                  {frameError ? (
-                    <Empty className="h-full">
-                      <EmptyHeader><EmptyDescription>{frameError}</EmptyDescription></EmptyHeader>
-                      <EmptyContent><Button variant="outline" onClick={() => { setFrameError(null); setFrameKey((k) => k + 1) }}>Tải lại tài liệu</Button></EmptyContent>
-                    </Empty>
-                  ) : (
-                    <div className="space-y-3"><span className="sr-only">Đang tải tài liệu…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-full" /></div>
-                  )}
+            <div className="flex min-h-0 flex-1 flex-col">
+              {!editing && (
+                <ViewFrame versionId={pin.versionId} title={doc.title} onReload={() => void reload()}
+                  anchors={anchors} activeId={activeForFrame} onThreadClick={onThreadClick} onThreadHidden={onThreadHidden} onShortcut={onShortcut} onSurface={setViewS} />
+              )}
+              {me && editMounted && (
+                <div hidden={!editing} className="flex min-h-0 flex-1 flex-col">
+                  <Suspense fallback={<div className="p-6"><LoadingState label="Đang mở trình sửa…" /></div>}>
+                    <EditSurface doc={doc} me={me} latestNumber={latestNumber} version={doc.versions.find((v) => v.id === pin.versionId) ?? doc.versions[0]}
+                      active={editing} auto={auto} lostRole={lostRole} slot={slot} flushRef={flushRef} refetchDoc={onRefetch}
+                      onDirty={handleDirty} onUnavailable={onUnavailable} onSaved={onSaved} onRestart={() => void onReload()} onToView={() => pick("view")}
+                      anchors={anchors} activeId={activeForFrame} onThreadClick={onThreadClick} onThreadHidden={onThreadHidden} onShortcut={onShortcut} onSurface={setEditS} />
+                  </Suspense>
                 </div>
               )}
             </div>
             {floating && (
-              <Button className="fixed z-40 h-10 shadow-md" style={{ top: floating.top, left: floating.left }} onClick={() => selection && startComment(selection.anchor)}>
+              <Button className="fixed z-40 h-10 shadow-md" style={{ top: floating.top, left: floating.left }} onClick={commentOnSelection}>
                 <MessageSquarePlus aria-hidden /> Comment
               </Button>
             )}
           </section>
         </ResizablePanel>
 
-        {isDesktop && <ResizableHandle withHandle aria-label="Đổi độ rộng khung thread" />}
-        {isDesktop && (
+        {isDesktop && panel && <ResizableHandle withHandle aria-label="Đổi độ rộng khung thread" />}
+        {isDesktop && panel && (
           <ResizablePanel id="threads" defaultSize={352} minSize={300} maxSize={560} groupResizeBehavior="preserve-pixel-size">
             <aside aria-label="Thread" className="flex h-full min-h-0 flex-col">{panel}</aside>
           </ResizablePanel>
         )}
       </ResizablePanelGroup>
 
-      {!isDesktop && selection && !pin.readOnly && !sheetOpen && (
+      {!isDesktop && selection && canComment && !editing && !sheetOpen && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <Button className="h-12 w-full text-base" onClick={() => startComment(selection.anchor)}><MessageSquarePlus aria-hidden /> Comment</Button>
+          <Button className="h-12 w-full text-base" onClick={commentOnSelection}><MessageSquarePlus aria-hidden /> Comment</Button>
         </div>
       )}
-      <p className="sr-only" role="status" aria-live="polite">{selection ? "Đã chọn một đoạn văn. Nhấn Ctrl+Alt+M để comment." : ""}</p>
+      <p className="sr-only" role="status" aria-live="polite">{selection && canComment ? "Đã chọn một đoạn văn. Nhấn Ctrl+Alt+M để comment." : ""}</p>
 
-      {!isDesktop && (
+      {!isDesktop && panel && (
         <Drawer open={sheetOpen} onOpenChange={setSheetOpen} autoFocus>
           <DrawerContent className="h-[80dvh] gap-0"
             // Escape khi đang mở gợi ý mention chỉ đóng gợi ý, không đóng drawer.

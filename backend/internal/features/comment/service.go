@@ -14,7 +14,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"marko/internal/features/document"
-	"marko/internal/features/member"
 	"marko/internal/features/notification"
 	"marko/internal/features/project"
 	"marko/internal/platform/db"
@@ -25,16 +24,15 @@ import (
 type Service struct {
 	pool     *pgxpool.Pool
 	repo     Repository
-	members  *member.Service
 	docs     *document.Service
 	projects *project.Service
 	notifier *notification.Service
 	limiter  *ratelimit.Limiter
 }
 
-func NewService(pool *pgxpool.Pool, members *member.Service, docs *document.Service, projects *project.Service,
+func NewService(pool *pgxpool.Pool, docs *document.Service, projects *project.Service,
 	notifier *notification.Service, lim *ratelimit.Limiter) *Service {
-	return &Service{pool: pool, members: members, docs: docs, projects: projects, notifier: notifier, limiter: lim}
+	return &Service{pool: pool, docs: docs, projects: projects, notifier: notifier, limiter: lim}
 }
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
@@ -104,7 +102,7 @@ func (s *Service) allow(actor uuid.UUID) error {
 }
 
 func (s *Service) List(ctx context.Context, actor, docID uuid.UUID) (ThreadList, error) {
-	if _, _, err := s.docs.RequireDocMember(ctx, actor, docID); err != nil {
+	if _, err := s.docs.Access(ctx, s.pool, actor, docID, document.Commenter); err != nil {
 		return ThreadList{}, err
 	}
 	ts, err := s.repo.Threads(ctx, s.pool, byDocument, docID)
@@ -127,7 +125,7 @@ type NewThread struct {
 
 // CreateThread trả created=false khi đây là yêu cầu gửi lại (cùng ID, cùng tác giả).
 func (s *Service) CreateThread(ctx context.Context, actor httpx.Principal, docID uuid.UUID, in NewThread) (t Thread, created bool, err error) {
-	pid, _, err := s.docs.RequireDocMember(ctx, actor.ID, docID)
+	a, err := s.docs.Access(ctx, s.pool, actor.ID, docID, document.Commenter)
 	if err != nil {
 		return t, false, err
 	}
@@ -162,11 +160,15 @@ func (s *Service) CreateThread(ctx context.Context, actor httpx.Principal, docID
 
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		// Khoá project trước mọi khoá khác (cùng thứ tự với xoá tài khoản). Gửi lại cùng ID cũng cập nhật updated_at.
-		if err := s.projects.Touch(ctx, tx, pid); err != nil {
+		if err := s.projects.Touch(ctx, tx, a.ProjectID); err != nil {
 			return err
 		}
-		// Lọc sau khi khoá: người vừa bị xoá hoặc rời project chỉ mất lượt nhắc, không làm hỏng comment.
-		if mentions, err = s.members.FilterMembers(ctx, tx, pid, mentions); err != nil {
+		// Kiểm tra lại sau khi khoá: quyền comment có thể vừa bị gỡ.
+		if _, err := s.docs.Access(ctx, tx, actor.ID, docID, document.Commenter); err != nil {
+			return err
+		}
+		// Lọc sau khi khoá: người vừa mất quyền chỉ mất lượt nhắc, không làm hỏng comment.
+		if mentions, err = s.docs.FilterPeople(ctx, tx, docID, mentions); err != nil {
 			return err
 		}
 		inserted, err := s.repo.InsertThread(ctx, tx, in.ID, docID, in.VersionID, in.Anchor, suggestion)
@@ -221,8 +223,8 @@ type NewReply struct {
 	MentionIDs []uuid.UUID `json:"mentionIds"`
 }
 
-// threadAccess: thread -> tài liệu -> project -> membership.
-func (s *Service) threadAccess(ctx context.Context, actor, threadID uuid.UUID) (docID, pid uuid.UUID, role member.Role, err error) {
+// threadAccess: thread -> tài liệu -> vai trò. Không thấy thread: 404.
+func (s *Service) threadAccess(ctx context.Context, actor, threadID uuid.UUID, need document.Role) (docID uuid.UUID, a document.Access, err error) {
 	docID, found, err := s.repo.ThreadDoc(ctx, s.pool, threadID)
 	if err != nil {
 		return
@@ -231,12 +233,12 @@ func (s *Service) threadAccess(ctx context.Context, actor, threadID uuid.UUID) (
 		err = httpx.NotFound()
 		return
 	}
-	pid, role, err = s.docs.RequireDocMember(ctx, actor, docID)
+	a, err = s.docs.Access(ctx, s.pool, actor, docID, need)
 	return
 }
 
 func (s *Service) Reply(ctx context.Context, actor httpx.Principal, threadID uuid.UUID, in NewReply) (c *Comment, created bool, err error) {
-	_, pid, _, err := s.threadAccess(ctx, actor.ID, threadID)
+	docID, a, err := s.threadAccess(ctx, actor.ID, threadID, document.Commenter)
 	if err != nil {
 		return nil, false, err
 	}
@@ -255,10 +257,13 @@ func (s *Service) Reply(ctx context.Context, actor httpx.Principal, threadID uui
 		return nil, false, err
 	}
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem CreateThread
+		if err := s.projects.Touch(ctx, tx, a.ProjectID); err != nil { // khoá project trước, xem CreateThread
 			return err
 		}
-		if mentions, err = s.members.FilterMembers(ctx, tx, pid, mentions); err != nil {
+		if _, err := s.docs.Access(ctx, tx, actor.ID, docID, document.Commenter); err != nil { // quyền có thể vừa bị gỡ
+			return err
+		}
+		if mentions, err = s.docs.FilterPeople(ctx, tx, docID, mentions); err != nil {
 			return err
 		}
 		// Khoá thread: không mất reply khi comment cuối đang bị xoá, và mở lại thread atomically.
@@ -310,7 +315,7 @@ func (s *Service) Reply(ctx context.Context, actor httpx.Principal, threadID uui
 }
 
 func (s *Service) Resolve(ctx context.Context, actor, threadID uuid.UUID, resolved bool) (Thread, error) {
-	if _, _, _, err := s.threadAccess(ctx, actor, threadID); err != nil {
+	if _, _, err := s.threadAccess(ctx, actor, threadID, document.Commenter); err != nil {
 		return Thread{}, err
 	}
 	ok, err := s.repo.SetResolved(ctx, s.pool, threadID, resolved, actor)
@@ -334,12 +339,9 @@ func (s *Service) thread(ctx context.Context, threadID uuid.UUID) (Thread, error
 	return ts[0], nil
 }
 
-// adminThread trả tài liệu của thread; chỉ admin được quyết định đề xuất.
-func (s *Service) adminThread(ctx context.Context, actor, threadID uuid.UUID) (uuid.UUID, error) {
-	docID, _, role, err := s.threadAccess(ctx, actor, threadID)
-	if err == nil && role != member.Admin {
-		err = httpx.Forbidden()
-	}
+// editorThread trả tài liệu của thread; chỉ editor trở lên được quyết định đề xuất.
+func (s *Service) editorThread(ctx context.Context, actor, threadID uuid.UUID) (uuid.UUID, error) {
+	docID, _, err := s.threadAccess(ctx, actor, threadID, document.Editor)
 	return docID, err
 }
 
@@ -367,7 +369,7 @@ func (s *Service) lockSuggestion(ctx context.Context, tx pgx.Tx, threadID uuid.U
 // Accept lưu file đã áp dụng đề xuất thành version mới và đánh dấu thread trong cùng transaction.
 // Gửi lại lần chấp nhận đã thành công (nội dung trùng version mới nhất) thì trả version đó, created=false.
 func (s *Service) Accept(ctx context.Context, actor, threadID uuid.UUID, base *uuid.UUID, filename string, data []byte) (document.VersionResult, bool, error) {
-	docID, err := s.adminThread(ctx, actor, threadID)
+	docID, err := s.editorThread(ctx, actor, threadID)
 	if err != nil {
 		return document.VersionResult{}, false, err
 	}
@@ -390,7 +392,7 @@ func (s *Service) Accept(ctx context.Context, actor, threadID uuid.UUID, base *u
 }
 
 func (s *Service) Reject(ctx context.Context, actor, threadID uuid.UUID) (Thread, error) {
-	if _, err := s.adminThread(ctx, actor, threadID); err != nil {
+	if _, err := s.editorThread(ctx, actor, threadID); err != nil {
 		return Thread{}, err
 	}
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -412,27 +414,27 @@ func (s *Service) Reject(ctx context.Context, actor, threadID uuid.UUID) (Thread
 	return s.thread(ctx, threadID)
 }
 
-// commentAccess: comment -> thread -> tài liệu -> project -> membership. Comment đã xoá coi như không tồn tại.
-func (s *Service) commentAccess(ctx context.Context, actor, commentID uuid.UUID) (*commentMeta, uuid.UUID, member.Role, error) {
+// commentAccess: comment -> thread -> tài liệu -> vai trò (cần ít nhất commenter). Comment đã xoá coi như không tồn tại.
+func (s *Service) commentAccess(ctx context.Context, actor, commentID uuid.UUID) (*commentMeta, document.Access, error) {
 	meta, err := s.repo.CommentMeta(ctx, s.pool, commentID)
 	if err != nil {
-		return nil, uuid.Nil, "", err
+		return nil, document.Access{}, err
 	}
 	if meta == nil {
-		return nil, uuid.Nil, "", httpx.NotFound()
+		return nil, document.Access{}, httpx.NotFound()
 	}
-	pid, role, err := s.docs.RequireDocMember(ctx, actor, meta.DocID)
+	a, err := s.docs.Access(ctx, s.pool, actor, meta.DocID, document.Commenter)
 	if err != nil {
-		return nil, uuid.Nil, "", err
+		return nil, a, err
 	}
 	if meta.Deleted {
-		return nil, uuid.Nil, "", httpx.NotFound()
+		return nil, a, httpx.NotFound()
 	}
-	return meta, pid, role, nil
+	return meta, a, nil
 }
 
 func (s *Service) Edit(ctx context.Context, actor httpx.Principal, commentID uuid.UUID, rawBody string, mentionIDs []uuid.UUID) (*Comment, error) {
-	meta, pid, _, err := s.commentAccess(ctx, actor.ID, commentID)
+	meta, a, err := s.commentAccess(ctx, actor.ID, commentID)
 	if err != nil {
 		return nil, err
 	}
@@ -452,10 +454,13 @@ func (s *Service) Edit(ctx context.Context, actor httpx.Principal, commentID uui
 	}
 	var added []uuid.UUID
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem CreateThread
+		if err := s.projects.Touch(ctx, tx, a.ProjectID); err != nil { // khoá project trước, xem CreateThread
 			return err
 		}
-		if mentions, err = s.members.FilterMembers(ctx, tx, pid, mentions); err != nil {
+		if _, err := s.docs.Access(ctx, tx, actor.ID, meta.DocID, document.Commenter); err != nil { // quyền có thể vừa bị gỡ
+			return err
+		}
+		if mentions, err = s.docs.FilterPeople(ctx, tx, meta.DocID, mentions); err != nil {
 			return err
 		}
 		old, deleted, found, err := s.repo.LockComment(ctx, tx, commentID)
@@ -505,16 +510,23 @@ func (s *Service) Edit(ctx context.Context, actor httpx.Principal, commentID uui
 }
 
 func (s *Service) Delete(ctx context.Context, actor, commentID uuid.UUID) error {
-	meta, pid, role, err := s.commentAccess(ctx, actor, commentID)
+	meta, a, err := s.commentAccess(ctx, actor, commentID)
 	if err != nil {
 		return err
 	}
-	if (meta.Author == nil || *meta.Author != actor) && role != member.Admin {
+	if (meta.Author == nil || *meta.Author != actor) && a.Role != document.Owner {
 		return httpx.Forbidden()
 	}
 	return db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.projects.Touch(ctx, tx, pid); err != nil { // khoá project trước, xem CreateThread
+		if err := s.projects.Touch(ctx, tx, a.ProjectID); err != nil { // khoá project trước, xem CreateThread
 			return err
+		}
+		now, err := s.docs.Access(ctx, tx, actor, meta.DocID, document.Commenter) // quyền có thể vừa bị gỡ
+		if err != nil {
+			return err
+		}
+		if (meta.Author == nil || *meta.Author != actor) && now.Role != document.Owner {
+			return httpx.Forbidden()
 		}
 		// Khoá thread trước: reply đồng thời chờ ở đây nên không bị mất.
 		if _, found, err := s.repo.LockThread(ctx, tx, meta.ThreadID); err != nil {

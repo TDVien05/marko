@@ -20,7 +20,27 @@ export type Doc = {
   updatedBy: Person | null; updatedAt: string
 }
 export type Version = { id: string; number: number; filename: string; uploadedBy: Person | null; createdAt: string }
-export type DocDetail = Doc & { versions: Version[] }
+export type DocRole = "viewer" | "commenter" | "editor" | "owner"
+export type ShareRole = "viewer" | "commenter" | "editor"
+export type LinkRole = "restricted" | ShareRole
+export type DocDetail = Doc & {
+  versions: Version[] // người xem: đúng một phần tử, bản mới nhất
+  role: DocRole
+  canShare: boolean
+  linkRole: LinkRole
+  project: { id: string; name: string } | null // null khi người gọi không phải thành viên project
+}
+export type Share = { email: string; role: ShareRole; person: Person | null; sendFailed: boolean; createdAt: string }
+export type Sharing = {
+  linkRole: LinkRole
+  members: (Person & { role: "owner" | "commenter" })[]
+  shares: Share[]
+}
+export type ShareResult = { email: string; status: "sent" | "invalid" | "already_member" | "send_failed" }
+export type SharedDoc = {
+  id: string; projectId: string; title: string; format: "markdown" | "html"
+  role: DocRole; sharedBy: Person | null; sharedAt: string; updatedAt: string
+}
 export type Warning = {
   code: "RELATIVE_IMAGES" | "DUPLICATE_IMAGES" | "RELATIVE_ASSETS" | "SCRIPTS_REMOVED"
   count: number

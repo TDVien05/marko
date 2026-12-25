@@ -38,6 +38,13 @@ export const threadWith = (page: Page, text: string) => page.locator("article", 
 
 /** Mở reader và đợi iframe báo ready: đoạn văn cần thấy đã hiển thị trong iframe. */
 export async function waitReaderReady(page: Page, visibleText: string): Promise<Frame> {
+  // Admin mở thẳng chế độ Chỉnh sửa: chuyển sang Xem trước khi đợi iframe đọc.
+  const mode = page.getByRole("button", { name: "Chế độ: Chỉnh sửa" })
+  await expect(page.locator("#doc-frame").or(mode)).toBeVisible()
+  if (await mode.isVisible()) {
+    await mode.click()
+    await page.getByRole("menuitemradio", { name: "Xem" }).click()
+  }
   const frameEl = page.locator("#doc-frame")
   await expect(frameEl).toBeVisible()
   const handle = await frameEl.elementHandle()

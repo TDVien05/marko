@@ -28,7 +28,7 @@ function render(c: Comment, opts: { readOnly?: boolean; meId?: string } = {}) {
     root!.render(
       <QueryClientProvider client={new QueryClient()}>
         <TooltipProvider>
-          <CommentItem comment={c} docId={DOC} members={[]} meId={opts.meId ?? ME} isAdmin={false} readOnly={opts.readOnly ?? false} />
+          <CommentItem comment={c} docId={DOC} people={[]} meId={opts.meId ?? ME} isAdmin={false} readOnly={opts.readOnly ?? false} />
         </TooltipProvider>
       </QueryClientProvider>,
     )

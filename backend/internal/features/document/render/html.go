@@ -129,7 +129,7 @@ func (r *Renderer) renderTree(src string, embed Embed, visit func(*html.Node)) (
 	uris, missing, dup := imgs.resolve(embed)
 	left := MaxEmbedBytes
 	for _, n := range imgNodes {
-		if attrs, ok := embedAttrs(n.Attr, uris, &left); ok {
+		if attrs, _, ok := embedAttrs(n.Attr, uris, &left); ok {
 			n.Attr = attrs
 		}
 	}

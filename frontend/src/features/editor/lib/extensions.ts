@@ -5,6 +5,7 @@ import { TableKit } from "@tiptap/extension-table"
 import type { MarkType } from "@tiptap/pm/model"
 import StarterKit from "@tiptap/starter-kit"
 import { randomId } from "@/lib/format"
+import { imageKey } from "./rendered"
 import { isSafeUrl } from "./url"
 
 type Tok = MarkdownToken & { loose?: boolean; checked?: boolean; items?: Tok[]; tokens?: Tok[] }
@@ -173,12 +174,16 @@ const patches: Record<string, object> = {
   image: {
     // P0: chèn ảnh mới chưa có, nên không nhận ảnh từ bên ngoài. Ảnh đang có thì cắt dán được.
     addInputRules: () => [],
+    // images: khoá ảnh → data:image đã nhúng trong bản render của server, để ảnh cục bộ hiện ra thay vì ô "Ảnh: tên".
+    addOptions(this: { parent?: () => object }) { return { ...this.parent?.(), images: {} } },
     parseHTML: () => recall("image"),
-    renderHTML: ({ node }: { node: { attrs: Record<string, unknown> } }) => {
+    renderHTML(this: { options: { images?: Record<string, string> } }, { node }: { node: { attrs: Record<string, unknown> } }) {
       const src = String(node.attrs.src ?? "")
       const alt = String(node.attrs.alt ?? "")
       const key = { "data-marko-image": remember(node.attrs) }
       if (/^https:\/\//i.test(src)) return ["img", { ...key, src, alt, referrerpolicy: "no-referrer" }]
+      const shown = isSafeUrl(src) ? this.options.images?.[imageKey(src)] : undefined
+      if (shown) return ["img", { ...key, src: shown, alt }]
       const file = src.split(/[?#]/)[0].split(/[\\/]/).pop() ?? ""
       let name = file
       try { name = decodeURIComponent(file) } catch { /* giữ nguyên tên gốc */ }
@@ -273,3 +278,7 @@ export const extensions: AnyExtension[] = [
   RawBlock,
   BlockId,
 ]
+
+/** `extensions` kèm ảnh cục bộ của version đang sửa. Khối và Markdown không phụ thuộc vào ảnh nên `blocks.ts` vẫn dùng `extensions` gốc. */
+export const withImages = (images: Record<string, string>): AnyExtension[] =>
+  extensions.map((e) => (e.name === "image" ? e.configure({ images }) : e))

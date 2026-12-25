@@ -6,8 +6,8 @@
 
 ## 1. Mục tiêu
 
-- **Admin** bấm vào chữ trong tài liệu và sửa ngay, như trong Word, rồi lưu thành version mới.
-- **Member** bôi đen một đoạn, gõ nội dung muốn thay và gửi dưới dạng comment. Admin bấm **Chấp nhận** là tài liệu được sửa, không phải gõ lại.
+- **Editor** (admin project, hoặc người được chia sẻ quyền chỉnh sửa) bấm vào chữ trong tài liệu và sửa ngay trên trang đọc, như trong Word, rồi lưu thành version mới.
+- **Người bình luận** bôi đen một đoạn, gõ nội dung muốn thay và gửi dưới dạng comment. Admin project bấm **Chấp nhận** là tài liệu được sửa, không phải gõ lại.
 
 **Hai nguyên tắc**
 
@@ -18,11 +18,11 @@
 
 | # | Quyết định |
 |---|---|
-| E1 | Chỉ admin sửa trực tiếp. Member đề xuất qua comment, admin chấp nhận hoặc từ chối |
+| E1 | Chỉ editor sửa trực tiếp. Người bình luận đề xuất qua comment, admin project chấp nhận hoặc từ chối |
 | E2 | Sửa trực quan kiểu Word |
 | E3 | Sửa được cả Markdown và HTML |
 
-"Admin của tài liệu" được hiểu là **admin của project**, vì Marko chưa có quyền riêng theo từng tài liệu.
+"Editor" là admin của project (vai `owner` của tài liệu) hoặc người được chia sẻ quyền chỉnh sửa. Vai trò theo tài liệu: `viewer < commenter < editor < owner`; xem SPEC.md §3.
 
 ### Không làm
 
@@ -53,7 +53,7 @@ HTML bị giới hạn hơn vì mỗi file có cấu trúc riêng. Trình sửa 
 
 | ID | Ưu tiên | Yêu cầu |
 |---|---|---|
-| EDIT-1 | P0 | Admin thấy nút "Sửa" ở trang đọc khi xem version mới nhất. Member và version cũ không có nút |
+| EDIT-1 | P0 | Editor sửa ngay trên trang đọc, không có nút Sửa: vào tài liệu là ở chế độ "Chỉnh sửa" (menu Chế độ chuyển sang "Xem"). Version cũ và người dưới editor chỉ có Xem |
 | EDIT-2 | P0 | Sửa trực quan với các khả năng ở mục 2. Thanh công cụ, Ctrl/Cmd + B, I, K, Z, S |
 | EDIT-3 | P0 | Khối không sửa giữ nguyên từng ký tự. Phần trình sửa không hiểu (HTML thô, frontmatter, footnote) hiện thành khối khoá, không bị mất |
 | EDIT-4 | P0 | "Xem trước" hiển thị giống hệt trang đọc sau khi lưu |
@@ -87,7 +87,15 @@ Comment thường vẫn như cũ. Member không muốn viết sẵn câu thay th
 
 ## 4. Màn hình
 
-**Trình sửa** ở `/p/[projectId]/d/[docId]/edit`
+**Trang đọc có hai chế độ**, cùng một URL `/p/[projectId]/d/[docId]` (đường `/edit` cũ chuyển về đây, giữ query):
+
+- **Chỉnh sửa** (editor, desktop, version mới nhất): thanh trên có menu **Chế độ** ("Chỉnh sửa" / "Xem"), nút Lưu, "Thêm tuỳ chọn" (Xem trước bản chưa lưu, Sửa mã nguồn, Bỏ thay đổi chưa lưu), Chia sẻ. Người có quyền thấp hơn không thấy menu Chế độ.
+- **Xem**: iframe tài liệu như trước, kể cả script của file HTML.
+- Dưới 1024px, version cũ, file mà trình sửa không giữ nguyên được: mở ở Xem kèm lý do. HTML có `<script` vẫn mở ở Chỉnh sửa; dải thông báo script có nút "Chuyển sang Xem" để chạy script.
+- **Lưu tại chỗ:** Lưu xong thì trang không dựng lại. Con trỏ, undo và chữ đang gõ giữ nguyên; trang đọc chỉ đổi "version đang xem" sang version vừa lưu, và lần lưu sau dùng version đó làm `base`. Đổi chế độ không mất chữ chưa lưu: bản nháp vẫn nằm trên trang và thông báo "Bạn có thay đổi chưa lưu. Đây là bản đã lưu." kèm "Tiếp tục sửa".
+- **Điện thoại (< 1024px):** chỉ có Xem. "Chia sẻ" và đăng nhập nằm ở hàng một của thanh trên, chỉ hiện biểu tượng; nút cao tối thiểu 44px.
+
+**Sơ đồ trình sửa cũ** (nay là chế độ Chỉnh sửa; thanh công cụ và thread như dưới)
 
 ```text
 +--------------------------------------------------------------------------+
@@ -100,8 +108,8 @@ Comment thường vẫn như cũ. Member không muốn viết sẵn câu thay th
 ```
 
 - Kiểu chữ và độ rộng cột giống trang đọc.
-- Menu `[...]` có "Sửa mã nguồn". Dưới 1024px thì thread nằm trong bottom sheet như trang đọc.
-- **Huỷ:** đã sửa thì hỏi "Bỏ bản nháp" hoặc "Giữ nháp và thoát".
+- Menu `[...]` ("Thêm tuỳ chọn") có "Sửa mã nguồn". Dưới 1024px thì thread nằm trong bottom sheet như trang đọc.
+- **Rời trang khi có chữ chưa lưu:** nháp ghi được thì giữ và đi tiếp; không ghi được thì hỏi.
 - **Có nháp cũ:** mở lại thì dùng nháp, kèm nút "Bỏ nháp, lấy bản mới nhất".
 - Sửa H1 không đổi tiêu đề tài liệu, giống upload version mới hiện nay.
 
@@ -167,6 +175,8 @@ File HTML có CSS và script riêng nên phải sửa trong iframe cách ly:
 - Dán luôn thành chữ thường. Enter là xuống dòng (`<br>`; trong `<pre>` là `\n`), không tách đoạn. Thêm hoặc xoá đoạn là việc của P1.
 - Đậm và nghiêng bị tắt ở chữ đã đậm hoặc nghiêng sẵn (tiêu đề, `th`). Khoảng trắng cuối khối mà trình duyệt làm mất không tính là sửa.
 
+**Comment khi đang sửa.** Comment gắn với version **đã lưu**. Khi bôi đen một đoạn trong bản đang sửa, trang cha tính lại vị trí trên chữ render của version đã lưu (`editor/lib/anchors.ts`: `rebase` chỉ nhận khi khớp nguyên văn sau khi gộp khoảng trắng). Đoạn vừa gõ mà chưa lưu thì báo "Không tìm thấy đoạn này trong version đã lưu. Hãy lưu rồi comment, hoặc chuyển sang Xem." Thread cũ vẫn tô nền và bấm được trong trình sửa (Markdown: decoration của ProseMirror, ánh xạ qua từng bước gõ, hoãn khi đang gõ bộ gõ tiếng Việt; HTML: viewer ở chế độ sửa vẫn gửi `marko:selection`, `marko:thread-click`, `marko:comment-shortcut`; link không mở). Chỉ người có quyền bình luận mới có panel thread.
+
 ## 7. Chấp nhận đề xuất
 
 1. Trình duyệt của admin tải nội dung version mới nhất, dựng mô hình như trình sửa.
@@ -182,11 +192,11 @@ Server không kiểm chứng được version mới có đúng bằng đề xu�
 
 | Endpoint | Quyền | Mô tả |
 |---|---|---|
-| `GET /api/versions/{id}/download` | Member | Đã có. Nguồn nội dung cho trình sửa |
-| `POST /api/documents/{id}/versions?base=<versionId>` | Admin | Đã có, thêm `base` tuỳ chọn |
-| `POST /api/documents/{id}/preview?mode=view\|edit` | Admin | Mới. Multipart, field `file`. 201 `{id, warnings}`. `edit` chỉ cho HTML |
-| `GET /api/previews/{id}/render` | Người tạo, còn là admin | Mới. HTML cho iframe |
-| `POST /api/documents/{id}/threads` | Member | Đã có, thêm `suggestion: string \| null` |
+| `GET /api/versions/{id}/download` | Viewer | Đã có. Nguồn nội dung cho trình sửa |
+| `POST /api/documents/{id}/versions?base=<versionId>` | Editor | Đã có, thêm `base` tuỳ chọn |
+| `POST /api/documents/{id}/preview?mode=view\|edit` | Editor | Mới. Multipart, field `file`. 201 `{id, warnings}`. `edit` chỉ cho HTML |
+| `GET /api/previews/{id}/render` | Người tạo, còn là editor | Mới. HTML cho iframe |
+| `POST /api/documents/{id}/threads` | Commenter | Đã có, thêm `suggestion: string \| null` |
 | `POST /api/threads/{id}/accept?base=<versionId>` | Admin | Mới. Multipart, field `file`. 201 `{version, warnings}` |
 | `POST /api/threads/{id}/reject` | Admin | Mới. 200 `Thread` |
 
@@ -234,6 +244,13 @@ alter table threads
 | Tài liệu dài làm trình sửa chậm | Đã đo tới 1,9 MB trên máy tính, dùng được. Chưa đo trên điện thoại thật |
 | Đề xuất áp dụng sai chỗ | Chỉ tự áp dụng khi khớp tuyệt đối, ngoài ra admin làm tay |
 | Nháp chứa cả tài liệu còn trên trình duyệt sau khi đăng xuất | Chấp nhận, giống nháp comment (B30) |
+| Chữ vừa gõ chưa lưu thì chưa comment được (comment gắn với version đã lưu) | Báo rõ và đề nghị lưu trước. Google Docs không có giới hạn này |
+| Markdown có nhiều HTML thô: khối mã bị khoá thay cho bản render | Chuyển sang Xem |
+| Mỗi lần mở Chỉnh sửa tốn một lần render; HTML tốn thêm một lần tạo bản sửa qua hàng upload | Bận thì tự về Xem |
+| Bị hạ quyền hoặc tài liệu bị xoá khi đang sửa | Giữ trình sửa, hạ về chỉ đọc; nháp còn trên trình duyệt |
+| Mở nháp từ version cũ rồi comment: thread gắn vào version cũ đó | Backend có thể từ chối; thử lại sau khi lưu |
+| Dưới 1024px chỉ có Xem | Chưa kiểm trên điện thoại thật |
+| Xoá ai khỏi project không gỡ quyền mời đích danh của họ ở từng tài liệu; người chia sẻ dò được email nào có tài khoản (tối đa 100/ngày) | Chấp nhận, giống Google |
 
 ## 10. Các bước làm
 

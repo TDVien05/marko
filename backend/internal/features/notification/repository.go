@@ -12,21 +12,21 @@ import (
 
 type Repository struct{}
 
-// Mệnh đề đọc dùng chung cho danh sách, số chưa đọc và nội dung email: chỉ thông báo của người còn là
-// thành viên, và comment chưa bị xoá mềm (SoftDelete là update nên cascade không chạy).
+// Mệnh đề đọc dùng chung cho danh sách, số chưa đọc và nội dung email: chỉ thông báo của người còn quyền comment
+// trên tài liệu (thành viên project hoặc người được mời), và comment chưa bị xoá mềm (SoftDelete là update nên cascade không chạy).
 const (
 	visibleFrom = ` from notifications n
 		join documents d on d.id=n.document_id
 		join projects p on p.id=d.project_id
-		join memberships m on m.project_id=p.id and m.user_id=n.user_id
+		left join memberships m on m.project_id=p.id and m.user_id=n.user_id
 		left join comments c on c.id=n.comment_id
 		left join threads t on t.id=c.thread_id
 		left join document_versions v on v.id=n.version_id
 		left join users a on a.id=coalesce(c.author_id, v.uploaded_by) `
-	visibleWhere = ` (n.version_id is not null or c.deleted_at is null) `
+	visibleWhere = ` (n.version_id is not null or c.deleted_at is null) and document_role(d.id, n.user_id) >= 2 `
 )
 
-// RecordComment: một câu insert...select. Người nhận là thành viên hiện tại, khác tác giả comment, thuộc nhóm
+// RecordComment: một câu insert...select. Người nhận còn quyền comment (document_role >= 2), khác tác giả comment, thuộc nhóm
 // được mention, hoặc (kind reply) tác giả comment còn sống khác trong thread, hoặc (kind thread) người từng
 // upload version, cộng mọi admin nếu thread là đề xuất sửa. Ghi lại cùng comment cho cùng người thì đặt lại thành chưa đọc, chưa gửi email.
 func (Repository) RecordComment(ctx context.Context, q db.DBTX, kind Kind, commentID uuid.UUID, mentions []uuid.UUID) error {
@@ -55,8 +55,7 @@ func (Repository) RecordComment(ctx context.Context, q db.DBTX, kind Kind, comme
 		insert into notifications (user_id, document_id, comment_id, kind)
 		select p.user_id, c.document_id, c.id, case when p.pri=1 then 'mention' else $2::text end
 		from pick p cross join c
-			join memberships m on m.project_id=c.project_id and m.user_id=p.user_id
-		where p.user_id is distinct from c.author_id
+		where p.user_id is distinct from c.author_id and document_role(c.document_id, p.user_id) >= 2
 		on conflict (comment_id, user_id) do update set
 			kind=excluded.kind, created_at=now(), read_at=null,
 			email_done_at=null, email_after=now(), email_tries=0, email_claimed_until=null`,
@@ -64,18 +63,16 @@ func (Repository) RecordComment(ctx context.Context, q db.DBTX, kind Kind, comme
 	return err
 }
 
-// RecordVersion báo mọi tác giả comment còn sống trong tài liệu (còn là thành viên), trừ người upload.
+// RecordVersion báo mọi tác giả comment còn sống trong tài liệu (còn quyền comment), trừ người upload.
 // Ai còn thông báo version chưa đọc của tài liệu thì thông báo đó chuyển sang version mới, giữ nguyên trạng thái email:
 // sửa nhiều lần liên tiếp chỉ có một thông báo và tối đa một email cho tới khi đọc.
 func (Repository) RecordVersion(ctx context.Context, q db.DBTX, versionID uuid.UUID) error {
 	_, err := q.Exec(ctx, `
 		with r as (select distinct c.author_id as user_id, v.document_id, v.id as version_id
 		from document_versions v
-			join documents d on d.id=v.document_id
 			join threads t on t.document_id=v.document_id
 			join comments c on c.thread_id=t.id and c.deleted_at is null and c.author_id is not null
-			join memberships m on m.project_id=d.project_id and m.user_id=c.author_id
-		where v.id=$1 and c.author_id is distinct from v.uploaded_by
+		where v.id=$1 and c.author_id is distinct from v.uploaded_by and document_role(v.document_id, c.author_id) >= 2
 		), moved as (
 			update notifications n set version_id=r.version_id, created_at=now() from r
 			where n.id = (select o.id from notifications o where o.user_id=r.user_id and o.document_id=r.document_id
@@ -93,7 +90,7 @@ func (Repository) List(ctx context.Context, q db.DBTX, userID uuid.UUID) (List, 
 		Scan(&out.Unread); err != nil {
 		return out, err
 	}
-	rows, err := q.Query(ctx, `select n.id, n.kind, p.id, p.name, d.id, d.title, t.id, v.number, a.id, a.name, a.avatar_url,
+	rows, err := q.Query(ctx, `select n.id, n.kind, p.id, case when m.user_id is null then '' else p.name end, d.id, d.title, t.id, v.number, a.id, a.name, a.avatar_url,
 		coalesce(case when c.body<>'' then left(c.body, 200) when t.suggestion='' then 'Đề xuất xoá đoạn này' else left(t.suggestion, 200) end, ''),
 		n.created_at, n.read_at is not null`+visibleFrom+
 		`where n.user_id=$1 and`+visibleWhere+`order by n.created_at desc, n.id desc limit 50`, userID)
@@ -219,10 +216,10 @@ type mailRow struct {
 
 // MailRows đọc nội dung email của các dòng đã nhận: bỏ dòng đã đọc, người đã tắt email, comment bị xoá, người đã rời project.
 func (Repository) MailRows(ctx context.Context, q db.DBTX, ids []uuid.UUID) ([]mailRow, error) {
-	rows, err := q.Query(ctx, `select r.email, n.kind, p.id, p.name, d.id, d.title, t.id, v.number, a.name,
+	rows, err := q.Query(ctx, `select r.email, n.kind, p.id, case when m.user_id is null then '' else p.name end, d.id, d.title, t.id, v.number, a.name,
 		coalesce(c.body, ''), coalesce(t.anchor->>'exact', ''),
 		case when n.kind='thread' or c.body='' then t.suggestion end`+visibleFrom+`join users r on r.id=n.user_id
-		where n.id = any($1) and n.read_at is null and m.email_enabled and`+visibleWhere+`order by n.created_at, n.id`, ids)
+		where n.id = any($1) and n.read_at is null and coalesce(m.email_enabled, true) and`+visibleWhere+`order by n.created_at, n.id`, ids)
 	if err != nil {
 		return nil, err
 	}

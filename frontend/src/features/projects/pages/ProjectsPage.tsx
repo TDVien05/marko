@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState, LoadingState, QueryError } from "@/components/states"
+import { SharedWithMe } from "@/features/sharing/components/SharedWithMe"
 import { MyInvitations } from "@/features/invitations/components/MyInvitations"
 import { formatRelative } from "@/lib/format"
 import { CreateProjectDialog } from "../components/CreateProjectDialog"
@@ -60,6 +61,7 @@ export function ProjectsPage() {
             </ul>
           )}
       </div>
+      <SharedWithMe />
     </>
   )
 }

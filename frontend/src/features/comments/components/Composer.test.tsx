@@ -3,7 +3,7 @@ import { useState } from "react"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import type { Member } from "@/lib/types"
+import type { Person } from "@/lib/types"
 import { Composer } from "./Composer"
 
 // React cần cờ này để act() không cảnh báo trong jsdom.
@@ -18,9 +18,7 @@ globalThis.ResizeObserver ??= class {
 Element.prototype.scrollIntoView ??= () => {}
 globalThis.CSS ??= { escape: (s: string) => s } as unknown as typeof CSS
 
-const MEMBERS: Member[] = [
-  { id: "u1", name: "Bình Nguyễn", email: "binh@example.com", avatarUrl: null, role: "member", joinedAt: "2026-01-01T00:00:00Z" },
-]
+const PEOPLE: Person[] = [{ id: "u1", name: "Bình Nguyễn", avatarUrl: null }]
 
 let root: Root | null = null
 let host: HTMLDivElement | null = null
@@ -38,7 +36,7 @@ function Harness() {
         value={value}
         mentions={[]}
         onChange={(t, m) => { onChange(t, m); set(t) }}
-        members={MEMBERS}
+        people={PEOPLE}
         onSubmit={() => {}}
         submitting={submitting}
       />
